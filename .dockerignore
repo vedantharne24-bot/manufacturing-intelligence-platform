@@ -1,0 +1,10 @@
+.venv
+var
+.env
+**/node_modules
+**/__pycache__
+frontend/dist
+frontend/test-results
+data/raw
+data/external
+ml/model_registry

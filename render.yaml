@@ -1,0 +1,22 @@
+# Render Blueprint: one web service and one PostgreSQL database.
+services:
+  - type: web
+    name: manufacturing-intelligence
+    runtime: docker
+    plan: starter            # free also works but sleeps when idle
+    region: singapore
+    healthCheckPath: /api/health
+    envVars:
+      - { key: MIP_ENVIRONMENT, value: production }
+      - { key: MIP_SECRET_KEY, generateValue: true }
+      - { key: MIP_SETUP_CODE, sync: false }      # Render asks you for it; at least 12 characters
+      - { key: MIP_DEFAULT_ROLE, value: engineer }
+      - { key: MIP_ALLOW_REGISTRATION, value: "true" }
+      - key: MIP_DATABASE_URL
+        fromDatabase: { name: mip-db, property: connectionString }
+databases:
+  - name: mip-db
+    plan: basic-256mb
+    region: singapore
+    databaseName: mip
+    user: mip

@@ -1,0 +1,34 @@
+@tailwind base; @tailwind components; @tailwind utilities;
+:root { --bg: 244 242 237; --panel: 251 250 247; --raised: 235 232 225; --line: 208 203 193; --ink: 27 29 32; --mute: 92 97 104; --amber: 150 88 0; --cyan: 8 104 140; --ok: 46 112 42; --bad: 178 44 38;
+  --c1: #A8690A; --c2: #0F7FA6; --c3: #3F8A3B; --c4: #A6506A; --amber-fill: #E8980F; color-scheme: light; }
+[data-theme='dark'] { --bg: 17 18 20; --panel: 23 25 28; --raised: 33 36 40; --line: 52 56 62; --ink: 238 234 226; --mute: 154 160 168; --amber: 240 164 40; --cyan: 84 190 224; --ok: 122 190 112; --bad: 240 118 108;
+  --c1: #B9770E; --c2: #1A8FB8; --c3: #4F9A4A; --c4: #B4637A; color-scheme: dark; }
+@layer base {
+  * { @apply border-line; }
+  body { @apply bg-bg text-ink font-sans text-[14px] leading-relaxed antialiased; }
+  h1,h2,h3 { @apply font-head font-medium tracking-tight; }
+  h1 { @apply text-[26px] leading-tight; } h2 { @apply text-[17px]; } h3 { @apply text-[14px]; }
+  :focus-visible { outline: 2px solid rgb(var(--cyan)); outline-offset: 2px; }
+  ::selection { background: rgb(var(--amber) / .35); }
+  a { @apply text-cyan underline-offset-2 hover:underline; }
+}
+@layer components {
+  .num { @apply font-mono tabular-nums; }
+  .panel { @apply bg-panel border rounded; }
+  .btn { @apply inline-flex items-center justify-center gap-2 h-9 px-3.5 rounded border border-line bg-panel text-ink font-medium text-[13px] whitespace-nowrap transition-[background,transform,border-color] duration-150 hover:bg-raised active:translate-y-px disabled:opacity-45 disabled:pointer-events-none no-underline hover:no-underline; }
+  .btn-main { background: var(--amber-fill); border-color: var(--amber-fill); color: #17191c; } .btn-main:hover { background: #f5ad33; }
+  .btn-bad { @apply text-bad; }
+  .btn-sm { @apply h-7 px-2 text-[12px]; }
+  .inp { @apply w-full h-9 px-2.5 rounded border border-line bg-bg text-ink text-[13px] transition-colors hover:border-mute; }
+  textarea.inp { @apply h-auto py-2; }
+  .inp[aria-invalid='true'] { @apply border-bad; }
+  .lab { @apply block text-[12px] text-mute mb-1; }
+  .tbl { @apply w-full text-left text-[13px]; } .tbl th { @apply font-medium text-mute text-[12px] py-2 pr-4 border-b whitespace-nowrap; } .tbl td { @apply py-2 pr-4 border-b border-line/60 align-top; }
+  .tbl tbody tr { @apply transition-colors hover:bg-raised/50; }
+  .graph { background-image: linear-gradient(rgb(var(--line) / .35) 1px, transparent 1px), linear-gradient(90deg, rgb(var(--line) / .35) 1px, transparent 1px); background-size: 24px 24px; }
+}
+@keyframes enter { from { opacity: 0; transform: translateY(8px) } }
+.enter { animation: enter .22s ease-out; }
+@keyframes spin { to { transform: rotate(360deg) } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; } }
+@media print { aside, header { display: none } }

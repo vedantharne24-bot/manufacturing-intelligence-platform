@@ -1,0 +1,14 @@
+.venv/
+var/
+.env
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+frontend/dist/
+frontend/test-results/
+data/raw/
+data/external/
+ml/model_registry/
+catboost_info/
+Project-Walkthrough.mp4

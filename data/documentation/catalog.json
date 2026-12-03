@@ -1,0 +1,1485 @@
+{
+ "datasets": [
+  {
+   "id": "cnc_umich_smart",
+   "name": "CNC Mill Tool Wear (SMART Lab)",
+   "process": "cnc_machining",
+   "category": "A",
+   "publisher": "University of Michigan SMART Lab, via Kaggle",
+   "url": "https://www.kaggle.com/datasets/shasun/tool-wear-detection-in-cnc-mill",
+   "license": "CC0: Public Domain",
+   "description": "18 machining runs on wax blocks with 100 ms controller logging of X/Y/Z axes and spindle.",
+   "preprocessing": [
+    "Dropped four runs that were stopped early (machining_finalized = no); their stage durations are truncated.",
+    "Collapsed each 100 ms log into contiguous runs of the six cutting stages (Layer 1-3, Up/Down).",
+    "Stage duration = sample count x 0.1 s.",
+    "3D feed vector engineered as F = sqrt(X^2 + Y^2 + Z^2) from commanded axis velocities."
+   ],
+   "limitations": [
+    "Workpiece is machinable wax, not metal: cutting power and forces do not transfer to steel or aluminium.",
+    "One part geometry, so duration is learned for that toolpath only."
+   ],
+   "files": [
+    {
+     "file": "train.csv",
+     "bytes": 547,
+     "sha256": "780184808ef149f1dfc9cd23b2ec9e757aed5d3ce37abe487a5959a0ed0c08f5"
+    },
+    {
+     "file": "experiment_01.csv",
+     "bytes": 467193,
+     "sha256": "b1efc6d21c58a55d5872e9b9636966439af903a6fe397fa9543f283713624a72"
+    },
+    {
+     "file": "experiment_02.csv",
+     "bytes": 736459,
+     "sha256": "c0bbf98e2bc53ab12b959e4238e2fad238b6ef7349e57ed544cf1b413a923fd0"
+    },
+    {
+     "file": "experiment_03.csv",
+     "bytes": 671985,
+     "sha256": "347c48f997b05c9fbeafe737b95a560e8643335b710b622bfc7f6a6853c83bd0"
+    },
+    {
+     "file": "experiment_04.csv",
+     "bytes": 234196,
+     "sha256": "6dfe2f12dbc52deafa2f2810790d4325a9bef36654cdf7c6308c5f4586672b73"
+    },
+    {
+     "file": "experiment_05.csv",
+     "bytes": 202320,
+     "sha256": "027f6c2c90a549f0715010508c3829d96ed43eca9b08a19c39e48492a74660f2"
+    },
+    {
+     "file": "experiment_06.csv",
+     "bytes": 574296,
+     "sha256": "31e20dee3f5fac3f906f78a4163fc05fbf9e0281a287fa8571aa03c222762785"
+    },
+    {
+     "file": "experiment_07.csv",
+     "bytes": 250860,
+     "sha256": "3228adbc2b8b24bbafa8218fe9fa3c5d8b88f0318693c291f3e79cd1b3c14a69"
+    },
+    {
+     "file": "experiment_08.csv",
+     "bytes": 267820,
+     "sha256": "0448594a42a7a4200366712caee5c32fe4f3742dea5d40aada92c94af51911c5"
+    },
+    {
+     "file": "experiment_09.csv",
+     "bytes": 328887,
+     "sha256": "7a6ea651e857d7668e6612056a17e1fb2dbbafaa71f2964fe2135ee66e1a35b0"
+    },
+    {
+     "file": "experiment_10.csv",
+     "bytes": 574595,
+     "sha256": "982b68db1a26be8f191e56ee73576d253518bff33b671918b5ab802c671b3e63"
+    },
+    {
+     "file": "experiment_11.csv",
+     "bytes": 1022545,
+     "sha256": "82c4b6ebdb3100fa739bd8390736d8f42bf7a891c630c0d5d3c770cab091e4da"
+    },
+    {
+     "file": "experiment_12.csv",
+     "bytes": 1004981,
+     "sha256": "26094bd290a1aa98342f944fd2bbe40a3e4311074d022bb33fa8cefff59ce3d5"
+    },
+    {
+     "file": "experiment_13.csv",
+     "bytes": 987653,
+     "sha256": "73bd4f1a4cb1d7ce42912d0626b83d361dcd3fb7879f70c774be2000971f2c58"
+    },
+    {
+     "file": "experiment_14.csv",
+     "bytes": 1030795,
+     "sha256": "380018a18ea5f0f48127fba21cd53795d61d89464339ed08d67f5b77bc433faf"
+    },
+    {
+     "file": "experiment_15.csv",
+     "bytes": 608883,
+     "sha256": "9a108ab590fd67c4a43c7f4548205b5a58fdf121bc0bba659b32df1be5ba8a21"
+    },
+    {
+     "file": "experiment_16.csv",
+     "bytes": 264491,
+     "sha256": "8bbe7f6e0b17ebc80ab5eb73ae67ed35535e6f0ae7679fff08f413f8851a3070"
+    },
+    {
+     "file": "experiment_17.csv",
+     "bytes": 948848,
+     "sha256": "0cd2ec585c6630c7a5dce1556546df15c3cc297d74c8d87489e04f4a4539103a"
+    },
+    {
+     "file": "experiment_18.csv",
+     "bytes": 996061,
+     "sha256": "f9e0b002f824b81850ef4ed0eab51942f1a208cb71bf1a53c0fee696478183c5"
+    }
+   ],
+   "tables": [
+    {
+     "model_id": "cnc_stage_duration",
+     "rows": 84,
+     "target": "duration_s",
+     "target_label": "Cutting stage duration",
+     "unit": "s",
+     "missing_total": 0,
+     "duplicates": 0,
+     "columns": [
+      {
+       "name": "feed_rate_mm_s",
+       "label": "Programmed feed rate (mm/s)",
+       "missing": 0,
+       "unique": 5,
+       "min": 3.0,
+       "max": 20.0,
+       "mean": 7.785714285714286
+      },
+      {
+       "name": "spindle_mean_rps",
+       "label": "Mean spindle velocity (rev/s)",
+       "missing": 0,
+       "unique": 80,
+       "min": 7.246568627450979,
+       "max": 53.300000000000026,
+       "mean": 40.41940247301037
+      },
+      {
+       "name": "feed_x_mean",
+       "label": "Mean |X feed| (mm/s)",
+       "missing": 0,
+       "unique": 84,
+       "min": 0.6399418103448276,
+       "max": 9.92816513761468,
+       "mean": 3.1958492889333727
+      },
+      {
+       "name": "feed_y_mean",
+       "label": "Mean |Y feed| (mm/s)",
+       "missing": 0,
+       "unique": 84,
+       "min": 0.5563966473988439,
+       "max": 7.664189189189189,
+       "mean": 2.4278945368212743
+      },
+      {
+       "name": "feed_z_mean",
+       "label": "Mean |Z feed| (mm/s)",
+       "missing": 0,
+       "unique": 70,
+       "min": 0.0,
+       "max": 7.918918918918919,
+       "mean": 1.4027063504154622
+      },
+      {
+       "name": "feed_vector_3d",
+       "label": "3D feed vector (mm/s)",
+       "missing": 0,
+       "unique": 84,
+       "min": 2.4761544401597937,
+       "max": 20.604491137334197,
+       "mean": 6.053357559979507
+      },
+      {
+       "name": "clamp_pressure_bar",
+       "label": "Clamp pressure (bar)",
+       "missing": 0,
+       "unique": 3,
+       "min": 2.5,
+       "max": 4.0,
+       "mean": 3.5
+      },
+      {
+       "name": "stage",
+       "label": "Layer",
+       "missing": 0,
+       "unique": 3,
+       "min": null,
+       "max": null,
+       "mean": null
+      },
+      {
+       "name": "direction",
+       "label": "Direction",
+       "missing": 0,
+       "unique": 2,
+       "min": null,
+       "max": null,
+       "mean": null
+      },
+      {
+       "name": "tool_condition",
+       "label": "Tool condition",
+       "missing": 0,
+       "unique": 2,
+       "min": null,
+       "max": null,
+       "mean": null
+      },
+      {
+       "name": "duration_s",
+       "label": "TARGET: Cutting stage duration (s)",
+       "missing": 0,
+       "unique": 76,
+       "min": 2.7,
+       "max": 49.900000000000006,
+       "mean": 19.667857142857144
+      }
+     ]
+    },
+    {
+     "model_id": "cnc_spindle_power",
+     "rows": 84,
+     "target": "spindle_power_kw",
+     "target_label": "Mean spindle output power",
+     "unit": "kW",
+     "missing_total": 0,
+     "duplicates": 0,
+     "columns": [
+      {
+       "name": "feed_rate_mm_s",
+       "label": "Programmed feed rate (mm/s)",
+       "missing": 0,
+       "unique": 5,
+       "min": 3.0,
+       "max": 20.0,
+       "mean": 7.785714285714286
+      },
+      {
+       "name": "spindle_mean_rps",
+       "label": "Mean spindle velocity (rev/s)",
+       "missing": 0,
+       "unique": 80,
+       "min": 7.246568627450979,
+       "max": 53.300000000000026,
+       "mean": 40.41940247301037
+      },
+      {
+       "name": "feed_x_mean",
+       "label": "Mean |X feed| (mm/s)",
+       "missing": 0,
+       "unique": 84,
+       "min": 0.6399418103448276,
+       "max": 9.92816513761468,
+       "mean": 3.1958492889333727
+      },
+      {
+       "name": "feed_y_mean",
+       "label": "Mean |Y feed| (mm/s)",
+       "missing": 0,
+       "unique": 84,
+       "min": 0.5563966473988439,
+       "max": 7.664189189189189,
+       "mean": 2.4278945368212743
+      },
+      {
+       "name": "feed_z_mean",
+       "label": "Mean |Z feed| (mm/s)",
+       "missing": 0,
+       "unique": 70,
+       "min": 0.0,
+       "max": 7.918918918918919,
+       "mean": 1.4027063504154622
+      },
+      {
+       "name": "feed_vector_3d",
+       "label": "3D feed vector (mm/s)",
+       "missing": 0,
+       "unique": 84,
+       "min": 2.4761544401597937,
+       "max": 20.604491137334197,
+       "mean": 6.053357559979507
+      },
+      {
+       "name": "clamp_pressure_bar",
+       "label": "Clamp pressure (bar)",
+       "missing": 0,
+       "unique": 3,
+       "min": 2.5,
+       "max": 4.0,
+       "mean": 3.5
+      },
+      {
+       "name": "stage",
+       "label": "Layer",
+       "missing": 0,
+       "unique": 3,
+       "min": null,
+       "max": null,
+       "mean": null
+      },
+      {
+       "name": "direction",
+       "label": "Direction",
+       "missing": 0,
+       "unique": 2,
+       "min": null,
+       "max": null,
+       "mean": null
+      },
+      {
+       "name": "tool_condition",
+       "label": "Tool condition",
+       "missing": 0,
+       "unique": 2,
+       "min": null,
+       "max": null,
+       "mean": null
+      },
+      {
+       "name": "spindle_power_kw",
+       "label": "TARGET: Mean spindle output power (kW)",
+       "missing": 0,
+       "unique": 84,
+       "min": 0.028426324563725486,
+       "max": 0.18303636363636364,
+       "mean": 0.13360123903775128
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "turning_h13_ita",
+   "name": "CNC turning: roughness, forces and tool wear (AISI H13)",
+   "process": "conventional_turning",
+   "category": "A",
+   "publisher": "Competence Center in Manufacturing (CCM), Aeronautics Institute of Technology, via Kaggle",
+   "url": "https://www.kaggle.com/datasets/adorigueto/cnc-turning-roughness-forces-and-tool-wear",
+   "license": "CC BY-NC-SA 4.0 (non-commercial)",
+   "description": "Finish turning of AISI H13 with measured force components and roughness at six positions per run.",
+   "preprocessing": [
+    "Combined Exp1 and Exp2.",
+    "Averaged the six roughness readings of each run so that one run is one row.",
+    "Grouped splits by cutting condition (vc, f, ap, flank wear level) so replicates never straddle a split."
+   ],
+   "limitations": [
+    "Single material and insert family.",
+    "Finishing regime only (ap up to 0.8 mm).",
+    "Licence forbids commercial use of models derived from it."
+   ],
+   "files": [
+    {
+     "file": "Exp1.csv",
+     "bytes": 41563,
+     "sha256": "8bf73b353a9e4f0c5268f24551af635095551023923989ca2962e7806699f37f"
+    },
+    {
+     "file": "Exp2.csv",
+     "bytes": 37650,
+     "sha256": "7ce5fc7a3f1812ee151223b1d1bf7d7e3d24bbf186cd28ac3742b944ad51239a"
+    }
+   ],
+   "tables": [
+    {
+     "model_id": "turning_force",
+     "rows": 102,
+     "target": "resultant_force_n",
+     "target_label": "Resultant cutting force",
+     "unit": "N",
+     "missing_total": 0,
+     "duplicates": 0,
+     "columns": [
+      {
+       "name": "cutting_speed_m_min",
+       "label": "Cutting speed (m/min)",
+       "missing": 0,
+       "unique": 3,
+       "min": 310.0,
+       "max": 390.0,
+       "mean": 350.0
+      },
+      {
+       "name": "feed_mm_rev",
+       "label": "Feed (mm/rev)",
+       "missing": 0,
+       "unique": 5,
+       "min": 0.07,
+       "max": 0.13,
+       "mean": 0.09999999999999999
+      },
+      {
+       "name": "depth_of_cut_mm",
+       "label": "Depth of cut (mm)",
+       "missing": 0,
+       "unique": 3,
+       "min": 0.25,
+       "max": 0.8000000000000002,
+       "mean": 0.45000000000000007
+      },
+      {
+       "name": "flank_wear_level",
+       "label": "Flank wear level (mm)",
+       "missing": 0,
+       "unique": 3,
+       "min": 0.0,
+       "max": 0.3,
+       "mean": 0.06274509803921567
+      },
+      {
+       "name": "chip_area_mm2",
+       "label": "Chip area f x ap (mm2)",
+       "missing": 0,
+       "unique": 13,
+       "min": 0.0175,
+       "max": 0.10400000000000002,
+       "mean": 0.04500000000000002
+      },
+      {
+       "name": "resultant_force_n",
+       "label": "TARGET: Resultant cutting force (N)",
+       "missing": 0,
+       "unique": 102,
+       "min": 69.33787637,
+       "max": 384.2596778,
+       "mean": 193.3598814082353
+      }
+     ]
+    },
+    {
+     "model_id": "turning_roughness",
+     "rows": 102,
+     "target": "ra_um",
+     "target_label": "Surface roughness Ra",
+     "unit": "um",
+     "missing_total": 0,
+     "duplicates": 0,
+     "columns": [
+      {
+       "name": "cutting_speed_m_min",
+       "label": "Cutting speed (m/min)",
+       "missing": 0,
+       "unique": 3,
+       "min": 310.0,
+       "max": 390.0,
+       "mean": 350.0
+      },
+      {
+       "name": "feed_mm_rev",
+       "label": "Feed (mm/rev)",
+       "missing": 0,
+       "unique": 5,
+       "min": 0.07,
+       "max": 0.13,
+       "mean": 0.09999999999999999
+      },
+      {
+       "name": "depth_of_cut_mm",
+       "label": "Depth of cut (mm)",
+       "missing": 0,
+       "unique": 3,
+       "min": 0.25,
+       "max": 0.8000000000000002,
+       "mean": 0.45000000000000007
+      },
+      {
+       "name": "flank_wear_level",
+       "label": "Flank wear level (mm)",
+       "missing": 0,
+       "unique": 3,
+       "min": 0.0,
+       "max": 0.3,
+       "mean": 0.06274509803921567
+      },
+      {
+       "name": "ra_um",
+       "label": "TARGET: Surface roughness Ra (um)",
+       "missing": 0,
+       "unique": 101,
+       "min": 0.152,
+       "max": 1.7486666666666668,
+       "mean": 0.6826797385620915
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "turning_316l_mql",
+   "name": "Dry and MQL turning of AISI 316L",
+   "process": "conventional_turning",
+   "category": "A",
+   "publisher": "Zenodo",
+   "url": "https://zenodo.org/records/7892469",
+   "license": "CC BY 4.0",
+   "description": "Replicated factorial turning experiments with measured flank wear, roughness and cutting force.",
+   "preprocessing": [
+    "Unstacked the two side-by-side blocks of the sheet.",
+    "Converted decimal commas.",
+    "Grouped splits by (vc, f, lubrication) so replicates never straddle a split."
+   ],
+   "limitations": [
+    "Only 54 runs over 18 conditions.",
+    "Lubrication is coded +1/-1 in the source without a legend; the code is kept as published."
+   ],
+   "files": [
+    {
+     "file": "experimental.xls",
+     "bytes": 33792,
+     "sha256": "ca2e233a8c2e5c5d4f49264465cdc0eb15288ee5c119b395a3378d9a92450d8e"
+    }
+   ],
+   "tables": [
+    {
+     "model_id": "turning_tool_wear",
+     "rows": 54,
+     "target": "flank_wear_mm",
+     "target_label": "Flank wear VB",
+     "unit": "mm",
+     "missing_total": 0,
+     "duplicates": 5,
+     "columns": [
+      {
+       "name": "cutting_speed_m_min",
+       "label": "Cutting speed (m/min)",
+       "missing": 0,
+       "unique": 3,
+       "min": 200.0,
+       "max": 400.0,
+       "mean": 300.0
+      },
+      {
+       "name": "feed_mm_rev",
+       "label": "Feed (mm/rev)",
+       "missing": 0,
+       "unique": 3,
+       "min": 0.1,
+       "max": 0.2,
+       "mean": 0.15000000000000002
+      },
+      {
+       "name": "lubrication_code",
+       "label": "Lubrication code (as published)",
+       "missing": 0,
+       "unique": 2,
+       "min": -1.0,
+       "max": 1.0,
+       "mean": 0.0
+      },
+      {
+       "name": "flank_wear_mm",
+       "label": "TARGET: Flank wear VB (mm)",
+       "missing": 0,
+       "unique": 38,
+       "min": 0.03,
+       "max": 0.097,
+       "mean": 0.06118518518518519
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "milling_energy_cfaa",
+   "name": "Milling tests in two machining centres: energy consumption",
+   "process": "milling",
+   "category": "A",
+   "publisher": "Advanced Manufacturing Centre for Aeronautics (CFAA), via Zenodo",
+   "url": "https://zenodo.org/records/14445879",
+   "license": "CC BY 4.0",
+   "description": "Controller records from an Ibarmia THR-16 machining centre: axis loads, Z power, spindle speed and spindle drive power.",
+   "preprocessing": [
+    "Used the Ibarmia file. The GMTK file was set aside: its spindle-speed channel stays near 0 rpm, so it describes a different axis.",
+    "Removed exact duplicate rows.",
+    "Removed the power_consumption class, which is derived from the target (leakage)."
+   ],
+   "limitations": [
+    "Rows are shuffled and carry no timestamp or tool/part identifier. Only 156 of 5,199 unique rows hold native 32-bit sensor values; the rest appear resampled or augmented by the publisher. The split keeps feature-space clusters together, but leakage cannot be ruled out. An earlier random split scored test R2 0.926; the cluster split scores far lower, which shows how much that score owed to near-duplicate rows.",
+    "Inputs are live controller signals: useful for monitoring, not for quoting before the cut."
+   ],
+   "files": [
+    {
+     "file": "IBARMIA_dataset.csv",
+     "bytes": 649455,
+     "sha256": "6a6b904eec4fa768525438f754889dbadb9e10473c3870903fb580e61d8e0a56"
+    }
+   ],
+   "tables": [
+    {
+     "model_id": "milling_spindle_power",
+     "rows": 5199,
+     "target": "spindle_drive_kw",
+     "target_label": "Spindle drive power",
+     "unit": "kW",
+     "missing_total": 0,
+     "duplicates": 0,
+     "columns": [
+      {
+       "name": "spindle_rpm",
+       "label": "Spindle speed (rpm)",
+       "missing": 0,
+       "unique": 4293,
+       "min": 7.853772390293848,
+       "max": 5000.6103515625,
+       "mean": 2113.083982848634
+      },
+      {
+       "name": "load_x_pct",
+       "label": "X axis load (%)",
+       "missing": 0,
+       "unique": 4055,
+       "min": -0.1481319971287738,
+       "max": 44.14362915837809,
+       "mean": 1.9492815683067242
+      },
+      {
+       "name": "load_z_pct",
+       "label": "Z axis load (%)",
+       "missing": 0,
+       "unique": 4727,
+       "min": -0.0734507209619062,
+       "max": 33.4228515625,
+       "mean": 9.79313059560239
+      },
+      {
+       "name": "power_z_w",
+       "label": "Z axis power (W)",
+       "missing": 0,
+       "unique": 3991,
+       "min": -1992.4478496106767,
+       "max": 9171.262655973876,
+       "mean": 649.6937854147391
+      },
+      {
+       "name": "spindle_override_pct",
+       "label": "Spindle override (%)",
+       "missing": 0,
+       "unique": 3660,
+       "min": 50.0,
+       "max": 110.11197921924084,
+       "mean": 100.1599274362327
+      },
+      {
+       "name": "spindle_drive_kw",
+       "label": "TARGET: Spindle drive power (kW)",
+       "missing": 0,
+       "unique": 5189,
+       "min": -0.1057342436269901,
+       "max": 19.249130010785503,
+       "mean": 1.4663292763181686
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "grinding_drill_flute",
+   "name": "Tool grinding of drills with various wheels and materials",
+   "process": "grinding",
+   "category": "A",
+   "publisher": "Leibniz Universitat Hannover, via Mendeley Data",
+   "url": "https://data.mendeley.com/datasets/btngtsstd3/1",
+   "license": "CC BY 4.0",
+   "description": "160 flute-grinding operations on cemented carbide, with measured spindle torque, drive currents and roughness.",
+   "preprocessing": [
+    "Grouped splits by specimen (names ending a/b are repeats of one setting).",
+    "Used mean spindle torque of both flutes as target; drive-current columns excluded as they measure the same quantity."
+   ],
+   "limitations": [
+    "Cemented carbide flute grinding with diamond wheels; not representative of steel surface grinding."
+   ],
+   "files": [
+    {
+     "file": "dataToolGrinding.xlsx",
+     "bytes": 90761,
+     "sha256": "fdefb02c56ae4aa478e941391a4b999f0a12796a46f6b108faf710cb04921851"
+    }
+   ],
+   "tables": [
+    {
+     "model_id": "grinding_spindle_torque",
+     "rows": 160,
+     "target": "spindle_torque_nm",
+     "target_label": "Mean grinding spindle torque",
+     "unit": "N.m",
+     "missing_total": 0,
+     "duplicates": 1,
+     "columns": [
+      {
+       "name": "wheel_diameter_mm",
+       "label": "Wheel diameter (mm)",
+       "missing": 0,
+       "unique": 17,
+       "min": 87.639,
+       "max": 100.436,
+       "mean": 96.10759687500001
+      },
+      {
+       "name": "outer_diameter_mm",
+       "label": "Drill outer diameter (mm)",
+       "missing": 0,
+       "unique": 3,
+       "min": 6.0,
+       "max": 12.0,
+       "mean": 9.1
+      },
+      {
+       "name": "core_diameter_mm",
+       "label": "Drill core diameter (mm)",
+       "missing": 0,
+       "unique": 5,
+       "min": 1.8,
+       "max": 6.0,
+       "mean": 3.7474999999999996
+      },
+      {
+       "name": "feed_mm_min",
+       "label": "Feed (mm/min)",
+       "missing": 0,
+       "unique": 3,
+       "min": 50.0,
+       "max": 200.0,
+       "mean": 119.375
+      },
+      {
+       "name": "wheel_speed_m_s",
+       "label": "Wheel speed (m/s)",
+       "missing": 0,
+       "unique": 3,
+       "min": 15.0,
+       "max": 22.0,
+       "mean": 18.33125
+      },
+      {
+       "name": "cobalt_pct",
+       "label": "Cobalt content (%)",
+       "missing": 0,
+       "unique": 3,
+       "min": 3.0,
+       "max": 10.0,
+       "mean": 8.5375
+      },
+      {
+       "name": "wc_grain_um",
+       "label": "WC grain size (um)",
+       "missing": 0,
+       "unique": 2,
+       "min": 0.85,
+       "max": 1.2,
+       "mean": 0.898125
+      },
+      {
+       "name": "wheel",
+       "label": "Grinding wheel",
+       "missing": 0,
+       "unique": 3,
+       "min": null,
+       "max": null,
+       "mean": null
+      },
+      {
+       "name": "spindle_torque_nm",
+       "label": "TARGET: Mean grinding spindle torque (N.m)",
+       "missing": 0,
+       "unique": 159,
+       "min": 0.4180908203125,
+       "max": 12.8460693359375,
+       "mean": 4.015892028808594
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "bending_springback",
+   "name": "Springback in V-bending",
+   "process": "sheet_metal",
+   "category": "A",
+   "publisher": "Shahjalal University of Science and Technology, via Mendeley Data",
+   "url": "https://data.mendeley.com/datasets/3xkycn4xz7/1",
+   "license": "CC BY 4.0",
+   "description": "Measured springback angle for Al 3003, AISI 1040 and AISI 304 under varied load, hold time and heat treatment.",
+   "preprocessing": [
+    "Parsed six Word tables (load sweep at 30 s hold, hold sweep at 5 kN; three materials).",
+    "Used individual readings, not the published averages.",
+    "Excluded tables 9-10, whose caption repeats a material already present with different values.",
+    "Grouped splits by (material, heat treatment, load, hold)."
+   ],
+   "limitations": [
+    "Few distinct conditions; repeated readings are nearly identical.",
+    "Thickness and die geometry are constant, so they cannot be predictors."
+   ],
+   "files": [
+    {
+     "file": "t.docx",
+     "bytes": 43843,
+     "sha256": "c9d7fb17b8ae69cf82dd6eb7b581729bb400c9178916375f186ede2c27c80784"
+    }
+   ],
+   "tables": [
+    {
+     "model_id": "bending_springback",
+     "rows": 216,
+     "target": "springback_deg",
+     "target_label": "Springback angle",
+     "unit": "deg",
+     "missing_total": 0,
+     "duplicates": 40,
+     "columns": [
+      {
+       "name": "load_kn",
+       "label": "Forming load (kN)",
+       "missing": 0,
+       "unique": 3,
+       "min": 2.0,
+       "max": 8.0,
+       "mean": 5.0
+      },
+      {
+       "name": "hold_s",
+       "label": "Load holding time (s)",
+       "missing": 0,
+       "unique": 3,
+       "min": 0.0,
+       "max": 60.0,
+       "mean": 30.0
+      },
+      {
+       "name": "material",
+       "label": "Alloy",
+       "missing": 0,
+       "unique": 3,
+       "min": null,
+       "max": null,
+       "mean": null
+      },
+      {
+       "name": "heat_treatment",
+       "label": "Heat treatment",
+       "missing": 0,
+       "unique": 4,
+       "min": null,
+       "max": null,
+       "mean": null
+      },
+      {
+       "name": "springback_deg",
+       "label": "TARGET: Springback angle (deg)",
+       "missing": 0,
+       "unique": 121,
+       "min": 1.22,
+       "max": 4.17,
+       "mean": 2.704212962962963
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "welding_elte",
+   "name": "Robotic GMAW welding digital twin process logs",
+   "process": "welding",
+   "category": "A",
+   "publisher": "ELTE Faculty of Informatics, Savaria Institute of Technology, via Zenodo",
+   "url": "https://zenodo.org/records/24541940",
+   "license": "CC BY 4.0",
+   "description": "150 robotic MAG welds (5 travel speeds x 30 synergic steps) logged with torch signal, pose, voltage, current and wire feed.",
+   "preprocessing": [
+    "Arc-on time = elapsed controller time between the first and last TorchSignal = 1 samples.",
+    "Weld path length integrated from logged X/Y/Z while the arc was on.",
+    "Used only the measured process logs; the archive's class D (synthetic) files were not read."
+   ],
+   "limitations": [
+    "One robot cell, one joint type.",
+    "Logged voltage and current follow the synergic set-points, so they cannot serve as independent power measurements."
+   ],
+   "files": [
+    {
+     "file": "w.zip",
+     "bytes": 231146108,
+     "sha256": "0571d738492f8a72781a1753f4cc908e0ded8e42da98ad32a17c6a0cd2fe88b4"
+    }
+   ],
+   "tables": [
+    {
+     "model_id": "welding_arc_time",
+     "rows": 150,
+     "target": "arc_time_s",
+     "target_label": "Arc-on time",
+     "unit": "s",
+     "missing_total": 0,
+     "duplicates": 0,
+     "columns": [
+      {
+       "name": "travel_speed_cm_min",
+       "label": "Travel speed (cm/min)",
+       "missing": 0,
+       "unique": 5,
+       "min": 30.0,
+       "max": 70.0,
+       "mean": 50.0
+      },
+      {
+       "name": "path_mm",
+       "label": "Weld path length (mm)",
+       "missing": 0,
+       "unique": 150,
+       "min": 192.47470681447285,
+       "max": 298.62627893276505,
+       "mean": 233.4084609550425
+      },
+      {
+       "name": "wire_feed_m_min",
+       "label": "Wire feed speed (m/min)",
+       "missing": 0,
+       "unique": 30,
+       "min": 1.2,
+       "max": 7.0,
+       "mean": 4.1
+      },
+      {
+       "name": "arc_time_s",
+       "label": "TARGET: Arc-on time (s)",
+       "missing": 0,
+       "unique": 150,
+       "min": 12.509,
+       "max": 27.383,
+       "mean": 18.57314
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "injection_pp",
+   "name": "Injection-moulded polypropylene parts: weights, energy, cycle time",
+   "process": "injection_moulding",
+   "category": "A",
+   "publisher": "Zenodo",
+   "url": "https://zenodo.org/records/20309380",
+   "license": "CC BY 4.0",
+   "description": "1000 settings on a 60 t Mateu & Sole MiniMat with SABIC 579S PP, two-cavity mould.",
+   "preprocessing": [
+    "Energy model: rows with no meter reading dropped, then readings outside 3 x IQR removed as meter faults.",
+    "Weight model: rows with unviable parts carry no weight and were dropped.",
+    "Grouped splits by exact setting vector."
+   ],
+   "limitations": [
+    "One machine, one mould, one polymer.",
+    "Published cycle time is almost a sum of set times, so its model is near-deterministic by construction."
+   ],
+   "files": [
+    {
+     "file": "Dataset.csv",
+     "bytes": 66818,
+     "sha256": "b2513da917611c8d8bc39ff6c3424e4656dbeebcdbf85551549028e12fac38e0"
+    }
+   ],
+   "tables": [
+    {
+     "model_id": "injection_energy",
+     "rows": 675,
+     "target": "energy_wh",
+     "target_label": "Energy per test batch",
+     "unit": "Wh",
+     "missing_total": 0,
+     "duplicates": 0,
+     "columns": [
+      {
+       "name": "melt_temp_c",
+       "label": "Melt temperature (C)",
+       "missing": 0,
+       "unique": 10,
+       "min": 180.0,
+       "max": 240.0,
+       "mean": 208.78518518518518
+      },
+      {
+       "name": "injection_time_s",
+       "label": "Injection time (s)",
+       "missing": 0,
+       "unique": 16,
+       "min": 0.5,
+       "max": 2.0,
+       "mean": 1.2902222222222222
+      },
+      {
+       "name": "injection_pressure_bar",
+       "label": "Injection pressure (bar)",
+       "missing": 0,
+       "unique": 26,
+       "min": 5.0,
+       "max": 35.0,
+       "mean": 25.028148148148148
+      },
+      {
+       "name": "holding_pressure_bar",
+       "label": "Holding pressure (bar)",
+       "missing": 0,
+       "unique": 30,
+       "min": 5.0,
+       "max": 35.0,
+       "mean": 19.908148148148147
+      },
+      {
+       "name": "back_pressure_bar",
+       "label": "Back pressure (bar)",
+       "missing": 0,
+       "unique": 16,
+       "min": 15.0,
+       "max": 30.0,
+       "mean": 22.36740740740741
+      },
+      {
+       "name": "holding_time_s",
+       "label": "Holding time (s)",
+       "missing": 0,
+       "unique": 21,
+       "min": 4.0,
+       "max": 6.0,
+       "mean": 4.996444444444444
+      },
+      {
+       "name": "energy_wh",
+       "label": "TARGET: Energy per test batch (Wh)",
+       "missing": 0,
+       "unique": 628,
+       "min": 3.705,
+       "max": 77.055,
+       "mean": 42.02331111111111
+      }
+     ]
+    },
+    {
+     "model_id": "injection_cycle",
+     "rows": 1000,
+     "target": "cycle_time_s",
+     "target_label": "Cycle time",
+     "unit": "s",
+     "missing_total": 0,
+     "duplicates": 0,
+     "columns": [
+      {
+       "name": "melt_temp_c",
+       "label": "Melt temperature (C)",
+       "missing": 0,
+       "unique": 10,
+       "min": 180.0,
+       "max": 240.0,
+       "mean": 209.856
+      },
+      {
+       "name": "injection_time_s",
+       "label": "Injection time (s)",
+       "missing": 0,
+       "unique": 16,
+       "min": 0.5,
+       "max": 2.0,
+       "mean": 1.2537
+      },
+      {
+       "name": "injection_pressure_bar",
+       "label": "Injection pressure (bar)",
+       "missing": 0,
+       "unique": 26,
+       "min": 5.0,
+       "max": 35.0,
+       "mean": 20.479
+      },
+      {
+       "name": "holding_pressure_bar",
+       "label": "Holding pressure (bar)",
+       "missing": 0,
+       "unique": 31,
+       "min": 5.0,
+       "max": 35.0,
+       "mean": 20.098
+      },
+      {
+       "name": "back_pressure_bar",
+       "label": "Back pressure (bar)",
+       "missing": 0,
+       "unique": 16,
+       "min": 15.0,
+       "max": 30.0,
+       "mean": 22.45
+      },
+      {
+       "name": "holding_time_s",
+       "label": "Holding time (s)",
+       "missing": 0,
+       "unique": 21,
+       "min": 4.0,
+       "max": 6.0,
+       "mean": 4.9992
+      },
+      {
+       "name": "cycle_time_s",
+       "label": "TARGET: Cycle time (s)",
+       "missing": 0,
+       "unique": 35,
+       "min": 20.16,
+       "max": 23.66,
+       "mean": 21.9129
+      }
+     ]
+    },
+    {
+     "model_id": "injection_weight",
+     "rows": 739,
+     "target": "part_weight_g",
+     "target_label": "Average part weight",
+     "unit": "g",
+     "missing_total": 0,
+     "duplicates": 0,
+     "columns": [
+      {
+       "name": "melt_temp_c",
+       "label": "Melt temperature (C)",
+       "missing": 0,
+       "unique": 10,
+       "min": 180.0,
+       "max": 240.0,
+       "mean": 210.9891745602165
+      },
+      {
+       "name": "injection_time_s",
+       "label": "Injection time (s)",
+       "missing": 0,
+       "unique": 16,
+       "min": 0.5,
+       "max": 2.0,
+       "mean": 1.246278755074425
+      },
+      {
+       "name": "injection_pressure_bar",
+       "label": "Injection pressure (bar)",
+       "missing": 0,
+       "unique": 25,
+       "min": 10.0,
+       "max": 35.0,
+       "mean": 25.25575101488498
+      },
+      {
+       "name": "holding_pressure_bar",
+       "label": "Holding pressure (bar)",
+       "missing": 0,
+       "unique": 30,
+       "min": 5.0,
+       "max": 35.0,
+       "mean": 20.12043301759134
+      },
+      {
+       "name": "back_pressure_bar",
+       "label": "Back pressure (bar)",
+       "missing": 0,
+       "unique": 16,
+       "min": 15.0,
+       "max": 30.0,
+       "mean": 22.43978349120433
+      },
+      {
+       "name": "holding_time_s",
+       "label": "Holding time (s)",
+       "missing": 0,
+       "unique": 21,
+       "min": 4.0,
+       "max": 6.0,
+       "mean": 4.9951285520974285
+      },
+      {
+       "name": "part_weight_g",
+       "label": "TARGET: Average part weight (g)",
+       "missing": 0,
+       "unique": 484,
+       "min": 4.939,
+       "max": 6.446,
+       "mean": 5.671598105548037
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "extrusion_hme",
+   "name": "Medical-grade PLA hot-melt extrusion",
+   "process": "plastic_extrusion",
+   "category": "A",
+   "publisher": "Zenodo",
+   "url": "https://zenodo.org/records/10600929",
+   "license": "CC BY 4.0",
+   "description": "Extrusion process settings and in-line sensor data paired with laboratory molecular weight.",
+   "preprocessing": [
+    "Removed rows without a molecular-weight result.",
+    "Grouped splits by extrusion trial."
+   ],
+   "limitations": [
+    "Only 68 lab-tested samples from 7 trials.",
+    "Predicts polymer degradation (Mw), not time or energy.",
+    "No screw-speed or drive-power channel is published."
+   ],
+   "files": [
+    {
+     "file": "ProcessAndLabData.csv",
+     "bytes": 11102,
+     "sha256": "d561287a14bc87a90c0edcb036e08f453d84d9bba3befde7c82642474c4f83b2"
+    }
+   ],
+   "tables": [
+    {
+     "model_id": "extrusion_mw",
+     "rows": 68,
+     "target": "mw_kda",
+     "target_label": "Molecular weight after extrusion",
+     "unit": "kDa",
+     "missing_total": 0,
+     "duplicates": 0,
+     "columns": [
+      {
+       "name": "zone1_c",
+       "label": "Barrel zone 1 (C)",
+       "missing": 0,
+       "unique": 6,
+       "min": 212.0,
+       "max": 223.0,
+       "mean": 217.4558823529412
+      },
+      {
+       "name": "zone2_c",
+       "label": "Barrel zone 2 (C)",
+       "missing": 0,
+       "unique": 6,
+       "min": 222.0,
+       "max": 233.0,
+       "mean": 227.4558823529412
+      },
+      {
+       "name": "zone3_c",
+       "label": "Barrel zone 3 (C)",
+       "missing": 0,
+       "unique": 7,
+       "min": 242.0,
+       "max": 259.0,
+       "mean": 251.4264705882353
+      },
+      {
+       "name": "zone4_c",
+       "label": "Barrel zone 4 (C)",
+       "missing": 0,
+       "unique": 7,
+       "min": 262.0,
+       "max": 281.0,
+       "mean": 272.6617647058824
+      },
+      {
+       "name": "feed_rate",
+       "label": "Feed rate (as published)",
+       "missing": 0,
+       "unique": 9,
+       "min": 100.0,
+       "max": 350.0,
+       "mean": 255.0
+      },
+      {
+       "name": "melt_temp_c",
+       "label": "Melt temperature (C)",
+       "missing": 0,
+       "unique": 58,
+       "min": 236.34,
+       "max": 250.46,
+       "mean": 244.33647058823536
+      },
+      {
+       "name": "melt_pressure",
+       "label": "Melt pressure (as published)",
+       "missing": 0,
+       "unique": 67,
+       "min": -0.12,
+       "max": 69.4,
+       "mean": 23.916617647058825
+      },
+      {
+       "name": "mw_kda",
+       "label": "TARGET: Molecular weight after extrusion (kDa)",
+       "missing": 0,
+       "unique": 68,
+       "min": 113.444,
+       "max": 167.36,
+       "mean": 145.18241911764707
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "hydraulic_uci",
+   "name": "Condition monitoring of hydraulic systems",
+   "process": "hydraulic_pressing",
+   "category": "A",
+   "publisher": "ZeMA gGmbH, via UCI Machine Learning Repository",
+   "url": "https://archive.ics.uci.edu/dataset/447/condition+monitoring+of+hydraulic+systems",
+   "license": "CC BY 4.0",
+   "description": "2205 sixty-second load cycles of a hydraulic test rig with measured motor power, pressure, flow and temperature.",
+   "preprocessing": [
+    "Reduced each cycle to its mean pressure, flow, temperature and vibration.",
+    "Target = mean motor power of the cycle.",
+    "Grouped splits by component-condition combination, so a condition seen in test was never seen in training."
+   ],
+   "limitations": [
+    "A hydraulic power unit, not a forming press: used as a proxy for drive power only."
+   ],
+   "files": [
+    {
+     "file": "h.zip",
+     "bytes": 76601704,
+     "sha256": "24128aad2ee45eea7e6b63ebbd9992cdf25d0483a2cebefbfc13bc69079af1f2"
+    }
+   ],
+   "tables": [
+    {
+     "model_id": "hydraulic_motor_power",
+     "rows": 2205,
+     "target": "motor_power_w",
+     "target_label": "Mean hydraulic motor power",
+     "unit": "W",
+     "missing_total": 0,
+     "duplicates": 0,
+     "columns": [
+      {
+       "name": "pressure1_bar",
+       "label": "Pressure PS1 (bar)",
+       "missing": 0,
+       "unique": 2205,
+       "min": 155.39154666666732,
+       "max": 180.9227083333324,
+       "mean": 160.4853146591082
+      },
+      {
+       "name": "pressure2_bar",
+       "label": "Pressure PS2 (bar)",
+       "missing": 0,
+       "unique": 2205,
+       "min": 104.4063071666668,
+       "max": 131.58908933333305,
+       "mean": 109.3799062444446
+      },
+      {
+       "name": "pressure3_bar",
+       "label": "Pressure PS3 (bar)",
+       "missing": 0,
+       "unique": 2205,
+       "min": 0.8402524999999872,
+       "max": 2.023398333333335,
+       "mean": 1.7532274975812516
+      },
+      {
+       "name": "flow1_l_min",
+       "label": "Flow FS1 (l/min)",
+       "missing": 0,
+       "unique": 2203,
+       "min": 2.018571666666666,
+       "max": 6.722706666666668,
+       "mean": 6.198549362055934
+      },
+      {
+       "name": "oil_temp_c",
+       "label": "Oil temperature (C)",
+       "missing": 0,
+       "unique": 2202,
+       "min": 35.31378333333334,
+       "max": 57.89928333333335,
+       "mean": 45.4245667271353
+      },
+      {
+       "name": "vibration_mm_s",
+       "label": "Vibration (mm/s)",
+       "missing": 0,
+       "unique": 2123,
+       "min": 0.5243666666666668,
+       "max": 0.839066666666667,
+       "mean": 0.6133153439153439
+      },
+      {
+       "name": "motor_power_w",
+       "label": "TARGET: Mean hydraulic motor power (W)",
+       "missing": 0,
+       "unique": 2205,
+       "min": 2361.7472666667118,
+       "max": 2740.640999999998,
+       "mean": 2495.5092025548306
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "rejected": [
+  {
+   "name": "Plastic Extrusion",
+   "process": "plastic_extrusion",
+   "url": "https://www.kaggle.com/datasets/lemueladams/plastic-extrusion",
+   "reason": "Columns are uniformly distributed over round ranges, part of the rows are shifted by one column, and 978 rows are duplicates. It does not look like measured data; origin is undocumented."
+  },
+  {
+   "name": "Grinding Machine DataSet",
+   "process": "grinding",
+   "url": "https://www.kaggle.com/datasets/amarloni/grinding-machine-dataset",
+   "reason": "All process columns are anonymised (F1-F17), provenance is stated only as a private data set, and no reuse licence is given."
+  },
+  {
+   "name": "Machine process kJ consumption (altered)",
+   "process": "cnc_machining",
+   "url": "https://zenodo.org/records/10901575",
+   "reason": "Title and content show the values were altered: negative axis numbers and negative energies."
+  },
+  {
+   "name": "Centerless grinding dataset",
+   "process": "grinding",
+   "url": "https://zenodo.org/records/13838987",
+   "reason": "Generated by a simulation model, not measured. A measured grinding dataset was available."
+  },
+  {
+   "name": "Cylindrical and surface grinding of EN8",
+   "process": "grinding",
+   "url": "https://zenodo.org/records/4949280",
+   "reason": "Contains only coded Taguchi design tables; no response values are included."
+  },
+  {
+   "name": "Thrust force and torque in drilling",
+   "process": "drilling",
+   "url": "https://doi.org/10.7910/DVN/HGD1JP",
+   "reason": "The only file is an article PDF with no extractable measurement table."
+  },
+  {
+   "name": "Turning of Inconel 718 (dry, MQL, wet)",
+   "process": "conventional_turning",
+   "url": "https://data.mendeley.com/datasets/k79nszg3fj/1",
+   "reason": "Nine experiments only, published as ANOVA summaries."
+  },
+  {
+   "name": "SMAW double-V groove welds",
+   "process": "welding",
+   "url": "https://zenodo.org/records/20772343",
+   "reason": "Only about 20 specimens. A 150-weld measured set was available."
+  },
+  {
+   "name": "GMAW reinforcement and width estimation",
+   "process": "welding",
+   "url": "https://figshare.com/articles/dataset/27325698",
+   "reason": "One weld at one setting: process parameters do not vary."
+  },
+  {
+   "name": "Injection moulding QA",
+   "process": "injection_moulding",
+   "url": "https://www.kaggle.com/datasets/mustafakeser4/injection-molding-qa",
+   "reason": "Question-and-answer text, not process measurements."
+  },
+  {
+   "name": "Physics-guided synthetic CNC turning",
+   "process": "conventional_turning",
+   "url": "https://zenodo.org/records/18167870",
+   "reason": "Synthetic by its own description."
+  },
+  {
+   "name": "NASA Milling",
+   "process": "milling",
+   "url": "https://phm-datasets.s3.amazonaws.com/NASA/3.+Milling.zip",
+   "reason": "Download returned HTTP 403 when attempted; not obtained."
+  }
+ ],
+ "search_log": {
+  "drilling": "Searched Zenodo, Kaggle, Figshare, DataCite/Mendeley, Harvard Dataverse and web for drilling thrust, torque, time and energy. Found only bone or geological drilling, signal-only anomaly sets, and one article PDF without data.",
+  "compression_moulding": "Searched Zenodo, Kaggle, Figshare and DataCite for compression moulding, hot press and curing. Found DSC cure curves and mechanical tests, but no press records with time, pressure and cycle targets.",
+  "mixing_blending": "Searched Zenodo, Kaggle, Figshare, DataCite and web for mixer power, stirred tank and powder blending. Found figure-only articles, CFD meshes and image sets, but no tabular power or time measurements."
+ }
+}
