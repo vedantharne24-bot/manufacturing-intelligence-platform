@@ -11,7 +11,7 @@ describe('field rules', () => {
   it('select', () => expect(checkField(f({ type: 'select', options: [{ value: 'a', label: 'A' }] }), 'b')).not.toBeNull())
 })
 describe('formatting', () => {
-  it('durations change unit', () => { expect(dur(30)).toBe('30 s'); expect(dur(600)).toBe('10 min'); expect(dur(7200)).toBe('2 h'); expect(dur(null)).toBe('–') })
+  it('durations change unit', () => { expect(dur(30)).toBe('30 s'); expect(dur(600)).toBe('10 min'); expect(dur(200.46)).toBe('3 min 20.5 s'); expect(dur(3599.99)).toBe('1 h'); expect(dur(20040)).toBe('5 h 34 min'); expect(dur(7200)).toBe('2 h'); expect(dur(null)).toBe('–') })
   it('money keeps two decimals', () => expect(money(12.5)).toBe('INR 12.50'))
   it('missing values never show as zero', () => { expect(n(null)).toBe('–'); expect(sig(undefined)).toBe('–'); expect(n(NaN)).toBe('–') })
 })

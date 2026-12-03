@@ -81,6 +81,33 @@ def test_friends_can_save_but_not_delete_each_others_work(client, admin, body, m
     assert client.delete(f"/api/estimates/{i}", headers=H[0]).status_code == 204
 
 
+def test_generated_keys(client, monkeypatch, caplog):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from backend.app.core import keys
+    from backend.app.core.config import settings
+    from backend.app.database.session import Base
+    e = create_engine("sqlite://"); Base.metadata.create_all(e)
+    for k, v in {"secret_key": "", "setup_code": "", "environment": "production"}.items(): monkeypatch.setattr(settings, k, v)
+    with sessionmaker(e)() as db:
+        keys.ensure_keys(db); a = settings.secret_key, settings.setup_code
+        settings.secret_key = settings.setup_code = ""
+        keys.ensure_keys(db)                       # a second instance must agree
+        assert (settings.secret_key, settings.setup_code) == a and len(a[0]) >= 48 and len(a[1]) == 23
+    assert a[1] in caplog.text and a[0] not in caplog.text
+
+
+def test_settings_api_never_exposes_signing_key(client, admin):
+    assert "signing_key" not in client.get("/api/settings", headers=admin).text
+
+
+def test_pasted_setup_code_is_cleaned():
+    from backend.app.core.security import clean_code
+    c = "1a2b3-4c5d6-7e8f9-0a1b2"
+    assert clean_code(c) == clean_code("Your setup code:  " + c + chr(10)) == clean_code(c.upper() + " ") == c
+    assert clean_code(" open-sesame-123 ") == "open-sesame-123"
+
+
 def test_bad_token(client): assert client.get("/api/auth/me", headers={"Authorization": "Bearer abc"}).status_code == 401
 def test_duplicate_email(client, admin): assert client.post("/api/auth/register", json={"email": "ADMIN@example.com", "name": "x", "password": "0123456789"}).status_code == 409
 def test_short_password(client): assert client.post("/api/auth/register", json={"email": "n@example.com", "name": "x", "password": "short"}).status_code == 422

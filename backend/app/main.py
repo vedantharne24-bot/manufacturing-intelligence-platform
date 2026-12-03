@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))   # makes the share
 
 from alembic import command
 from alembic.config import Config
+from sqlalchemy.exc import IntegrityError
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -15,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .api.routes import api
 from .core.config import settings
+from .core.keys import ensure_keys
 from .database.seed import seed
 from .database.session import SessionLocal
 from .processes.base import ProcessInputError
@@ -32,11 +34,20 @@ def migrate():
     command.upgrade(cfg, "head")
 
 
-@asynccontextmanager
-async def lifespan(_):
+def prepare():
+    """Migrate and seed. Safe when several instances start together."""
     migrate()
     with SessionLocal() as db:
-        seed(db)
+        try:
+            seed(db)
+        except IntegrityError:          # another instance seeded first
+            db.rollback()
+        ensure_keys(db)
+
+
+@asynccontextmanager
+async def lifespan(_):
+    prepare()
     yield
 
 

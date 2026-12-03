@@ -36,4 +36,6 @@ Raw data is not in version control. Sources and checksums are in `data/documenta
 
     .venv\Scripts\python scripts\backup.py
 
+Free hosting: `docs/DEPLOY_VERCEL.md`. Training needs `backend/requirements-train.txt` as well.
+
 See `docs/ARCHITECTURE.md`, `docs/MODELS.md` and `docs/LIMITATIONS.md`.

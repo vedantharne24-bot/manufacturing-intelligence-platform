@@ -143,11 +143,11 @@ def extrusion(p, m, mc):
     area = p["die_width"] * p["die_gap"]
     if p["solid_area"]:
         area = p["solid_area"]
-    q = p["output_rate"]
+    drag = eq.extruder_drag_flow_m3_s(p["screw_diameter"], p["channel_depth"], p["screw_speed"]) * m["melt_density"] * 3600
+    q = p["output_rate"] or drag * (p["flow_efficiency"] or .75)
     if p["material_throughput"] and p["material_throughput"] < q:
         r.violate("Material fed cannot be less than the output rate.", "material_throughput")
     feed = p["material_throughput"] or q
-    drag = eq.extruder_drag_flow_m3_s(p["screw_diameter"], p["channel_depth"], p["screw_speed"]) * m["melt_density"] * 3600
     if q > drag * 1.05:
         r.violate(f"Output {q:.1f} kg/h exceeds the drag-flow capacity {drag:.1f} kg/h of this screw at {p['screw_speed']:g} rpm.", "output_rate")
     elif q < drag * .3:
@@ -167,6 +167,7 @@ def extrusion(p, m, mc):
     r.material_kg = kg * feed / q
     r.part_kg = kg
     r.metric("Cross-section", area, "mm2", "die width x gap (or solid area)")
+    r.metric("Output rate", q, "kg/h", "drag flow x flow efficiency, or entered")
     r.metric("Line speed", p["extrusion_length"] / t * 60 / 1000, "m/min", "length / time")
     r.metric("Drag-flow capacity", drag, "kg/h", "0.5 pi^2 D^2 N h sin a cos a rho")
     r.metric("Specific melting energy", need / q, "kWh/kg", "(cp dT + Hf) / efficiency")
@@ -184,7 +185,8 @@ EXTRUSION = ProcessDef("plastic_extrusion", "Plastic Extrusion", "Polymer", "Con
     F("die_gap", "Die gap", "mm", 3, .05, 500, group="Die"),
     F("solid_area", "Section area override", "mm2", None, 0, 1e6, group="Die", optional=True, exclusive_min=True, help="For profiles that are not rectangular."),
     F("extrusion_length", "Extrusion length per piece", "mm", 2000, 0, 1e7, group="Output", exclusive_min=True),
-    F("output_rate", "Output rate", "kg/h", 40, 0, 10000, group="Output", exclusive_min=True, optimizable=True),
+    F("output_rate", "Output rate", "kg/h", None, 0, 10000, group="Output", exclusive_min=True, optional=True, optimizable=True, help="Leave empty to calculate from screw speed and size."),
+    F("flow_efficiency", "Flow efficiency", "", .75, .05, 1, group="Screw", optional=True, help="Share of drag flow delivered against die pressure."),
     F("material_throughput", "Material throughput fed", "kg/h", None, 0, 10000, group="Output", optional=True, exclusive_min=True, help="Includes start-up and edge scrap."),
     F("cutoff_time", "Cut-off time", "s", 2, 0, 120, group="Output"),
     F("machine_power", "Machine power", "kW", 45, .1, 5000, group="Machine"),
@@ -211,6 +213,11 @@ def mixing(p, m, mc):
         lim = mc["limits"].get(k)
         if lim and p[f] > lim:
             r.violate(f"{f.replace('_', ' ').capitalize()} exceeds the machine limit of {lim:g}.", f)
+    duration = p["mixing_duration"]
+    if p["target_revolutions"]:
+        duration = p["target_revolutions"] / p["mixing_speed"]
+    elif not duration:
+        raise ProcessInputError({"target_revolutions": "Give target revolutions, or a mixing duration."})
     rps = p["mixing_speed"] / 60
     if kind == "liquid":
         re = eq.impeller_reynolds(p["density"], rps, p["impeller_diameter"] / 1000, p["viscosity"])
@@ -227,7 +234,7 @@ def mixing(p, m, mc):
     if kw > cap:
         r.violate(f"Mixing power {kw:.2f} kW exceeds the {cap:.2f} kW available.", "mixing_speed")
     n = p["components_per_batch"]
-    steps = [Step("Ingredient charging", p["ingredients"] * p["charge_time"], "ingredients x charge time"), Step("Mixing", p["mixing_duration"] * 60, "entered duration"),
+    steps = [Step("Ingredient charging", p["ingredients"] * p["charge_time"], "ingredients x charge time"), Step("Mixing", duration * 60, "target revolutions / speed, or entered duration"),
              Step("Discharge", p["discharge_time"], "input"), Step("Cleaning (allocated)", p["cleaning_time"], "input")]
     r.steps = [Step(s.name, s.seconds / n, s.formula) for s in steps]
     r.shaft_power_kw = kw * steps[1].seconds / max(sum(s.seconds for s in steps), 1e-9)
@@ -235,9 +242,9 @@ def mixing(p, m, mc):
     r.metric("Batch volume", vol, "L", "mass / bulk density")
     r.metric("Fill level", fill * 100, "%", "batch volume / capacity")
     r.metric("Mixing power", kw, "kW", "Np rho N^3 D^5" if kind == "liquid" else "k m N/Nref")
-    r.metric("Revolutions", p["mixing_speed"] * p["mixing_duration"], "")
-    r.metric("Specific energy", kw * p["mixing_duration"] / 60 / p["batch_weight"] * 1000, "Wh/kg")
-    r.assumptions.append("Mixing duration is an input: it must come from a homogeneity (RSD) study.")
+    r.metric("Revolutions", p["mixing_speed"] * duration, "")
+    r.metric("Specific energy", kw * duration / 60 / p["batch_weight"] * 1000, "Wh/kg")
+    r.assumptions.append("Mixing revolutions or duration are inputs: they must come from a homogeneity (RSD) study.")
     return r
 
 
@@ -249,7 +256,8 @@ MIXING = ProcessDef("mixing_blending", "Mixing & Blending", "Bulk", "Batch mixin
     F("components_per_batch", "Output units per batch", "", 1, 1, 100000, "integer", group="Batch", help="1 = cost per batch charge."),
     F("mixer_capacity", "Mixer capacity", "L", 500, 1, 200000, group="Mixer"),
     F("mixing_speed", "Mixing speed", "rpm", 40, 0, 5000, group="Mixer", exclusive_min=True),
-    F("mixing_duration", "Mixing duration", "min", 15, 0, 2880, group="Mixer", exclusive_min=True),
+    F("target_revolutions", "Target revolutions", "", 600, 0, 1e7, group="Mixer", exclusive_min=True, optional=True, help="Sets the duration from speed. Leave empty to enter a duration."),
+    F("mixing_duration", "Mixing duration", "min", 15, 0, 2880, group="Mixer", exclusive_min=True, optional=True, help="Used when no revolutions are given."),
     F("reference_speed", "Reference speed (dry)", "rpm", 40, 1, 5000, group="Mixer"),
     F("impeller_diameter", "Impeller diameter (liquid)", "mm", 300, 1, 10000, group="Mixer"),
     F("viscosity", "Dynamic viscosity (liquid)", "Pa.s", .001, 1e-5, 1000, group="Batch"),

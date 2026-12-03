@@ -5,6 +5,13 @@ import { Figures, ModelStatus, Notice, Scroll, Section, Tabs, Tag } from './ui'
 
 const TIME: [string, string][] = [['setup_s', 'Setup'], ['changeover_s', 'Changeover'], ['loading_s', 'Loading'], ['processing_s', 'Processing'], ['unloading_s', 'Unloading'], ['tool_change_s', 'Tool change'], ['inspection_s', 'Inspection']]
 
+/** What the last edit did, so an unchanged figure is explained rather than looking broken. */
+export function ChangeLine({ prev, r, what }: { prev: Dict; r: Dict; what: string }) {
+  const d = [['time per component', r.time.per_component_s - prev.time.per_component_s, (v: number) => `${n(v, 2)} s`], ['cost', r.cost.per_component - prev.cost.per_component, (v: number) => money(v, r.currency)], ['energy', r.energy.per_component_kwh - prev.energy.per_component_kwh, (v: number) => `${n(v, 5)} kWh`]] as [string, number, (v: number) => string][]
+  const moved = d.filter(x => Math.abs(x[1]) > 1e-6), still = d.filter(x => Math.abs(x[1]) <= 1e-6).map(x => x[0])
+  return <p role="status" className="text-[13px] border-l-2 border-cyan pl-3 my-3"><b>{what}</b> {moved.length ? <>changed {moved.map(([l, v, f], i) => <span key={l}>{i > 0 && ', '}{l} by <span className="num">{v > 0 ? '+' : ''}{f(v)}</span></span>)}.</> : 'changed none of the figures; it is used for checks or a quality value.'}{moved.length > 0 && still.length > 0 && <> In this process it does not affect {still.join(' or ')}.</>}</p>
+}
+
 export default function Result({ r, curve, sens, machines }: { r: Dict; curve?: Dict[] | null; sens?: Dict[] | null; machines?: Dict[] | null }) {
   const [tab, setTab] = useState<'cost' | 'time' | 'energy' | 'model' | 'whatif' | 'method'>('cost')
   const { cost: c, time: t, energy: e, currency: cur } = r

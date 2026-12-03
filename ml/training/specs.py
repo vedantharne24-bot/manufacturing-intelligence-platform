@@ -60,7 +60,7 @@ SPECS = [
     ModelSpec("welding_arc_time", "welding", "welding_elte", "welding_elte", "arc_time_s", "Arc-on time", "s",
               {"travel_speed_cm_min": "Travel speed (cm/min)", "path_mm": "Weld path length (mm)", "wire_feed_m_min": "Wire feed speed (m/min)"},
               "specimen", kind="time",
-              planning={"travel_speed_cm_min": ("travel_speed", 6.0), "path_mm": "weld_length", "wire_feed_m_min": "wire_feed_speed"}, materials=("steel",), material_scope="structural steel, robotic MAG", caveat="near_deterministic",
+              planning={"travel_speed_cm_min": "@travel_cm_min", "path_mm": "weld_length", "wire_feed_m_min": "wire_feed_speed"}, materials=("steel",), material_scope="structural steel, robotic MAG", caveat="near_deterministic",
               note="Near-deterministic: arc time is path length divided by travel speed plus start and stop delays. The score confirms that relation; it is not evidence of wider skill."),
     ModelSpec("injection_energy", "injection_moulding", "injection_pp", "injection_energy", "energy_wh", "Energy per test batch", "Wh",
               _INJ, "group", kind="energy", note="Energy of one five-shot test batch on a 60 t machine, as published in Wh."),

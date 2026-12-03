@@ -4,7 +4,7 @@ import { Save, Upload } from 'lucide-react'
 import { useAuth } from '../App'
 import CadPanel from '../components/CadPanel'
 import JobForm, { Job, localErrors, newJob } from '../components/JobForm'
-import Result from '../components/Result'
+import Result, { ChangeLine } from '../components/Result'
 import { Input, Load, Loader, Modal, Notice, Page, Select, Tag, useAction } from '../components/ui'
 import { api, ApiError, Dict, ProcessInfo, useFetch } from '../lib/api'
 import ProcessAnim from '../process/ProcessAnim'
@@ -22,6 +22,8 @@ export default function Estimator() {
   const [saving, setSaving] = useState<string | null>(null)
   const [cad, setCad] = useState(false)
   const seq = useRef(0)
+  const shown = useRef<{ job: Job; r: Dict } | null>(null)
+  const [delta, setDelta] = useState<{ prev: Dict; what: string } | null>(null)
   const act = useAction()
   const ready = !!(pq.data && mq.data && cq.data && sq.data)
   const p = pq.data?.find(x => x.id === (job?.process ?? ''))
@@ -44,6 +46,9 @@ export default function Estimator() {
       try {
         const r = await api.post('/estimate', job)
         if (k !== seq.current) return
+        const old = shown.current
+        if (old && old.job.process === job!.process) { const what = editName(old.job, job!, p!); setDelta(what ? { prev: old.r, what } : null) } else setDelta(null)
+        shown.current = { job: job!, r }
         setRes(r); setSrv({}); setMsg(null)
         const [curve, sens, machines] = await Promise.all([api.post('/estimate/curve', job), api.post('/estimate/sensitivity', job), api.post('/estimate/machines', job)])
         if (k === seq.current) setExtra({ curve, sens, machines })
@@ -72,7 +77,7 @@ export default function Estimator() {
             {!ok && <Notice tone="amber">Correct the marked fields to calculate: {Object.keys(local).map(k => p.fields.find(f => f.key === k)?.label ?? k.replace(/_/g, ' ')).join(', ')}.</Notice>}
             {ok && msg && <Notice tone="bad">{msg}</Notice>}
             {ok && !res && !msg && <Loader label="Calculating" />}
-            {ok && res && res.process === job.process && <div className={busy ? 'opacity-70 transition-opacity' : 'transition-opacity'}><Result r={res} {...extra} /></div>}
+            {ok && res && res.process === job.process && <div className={busy ? 'opacity-70 transition-opacity' : 'transition-opacity'}>{delta && <ChangeLine prev={delta.prev} r={res} what={delta.what} />}<Result r={res} {...extra} /></div>}
           </div>
         </div>)}</Load>
       {saving !== null && <Modal title="Save estimate" onClose={() => setSaving(null)}><form onSubmit={e => { e.preventDefault(); act.run(async () => { await api.post('/estimates', { ...job, name: saving }); setSaving(null) }, 'Estimate saved') }}>
@@ -80,4 +85,14 @@ export default function Estimator() {
       {cad && <Modal title="Measure a CAD part" wide onClose={() => setCad(false)}><CadPanel process={p} onUse={v => { if (job) setJob({ ...job, inputs: { ...job.inputs, ...v } }); setCad(false) }} /></Modal>}
     </Page>
   )
+}
+
+/** Names the fields that differ between two jobs. */
+export function editName(a: Job, b: Job, p: ProcessInfo): string {
+  const out: string[] = []
+  if (a.material_id !== b.material_id) out.push('Material')
+  if (a.machine_id !== b.machine_id) out.push('Machine')
+  for (const f of p.fields) if ((a.inputs[f.key] ?? null) !== (b.inputs[f.key] ?? null)) out.push(f.label)
+  for (const g of ['job', 'energy', 'cost'] as const) for (const k of Object.keys(b[g])) if (a[g][k] !== b[g][k]) out.push(({ batch_qty: 'Batch quantity', setup_min: 'Setup', load_s: 'Loading', unload_s: 'Unloading', inspect_s: 'Inspection' } as Dict<string>)[k] ?? (k[0].toUpperCase() + k.slice(1)).replace(/_(min|s|pct)$/, '').replace(/_/g, ' '))
+  return out.join(', ')
 }

@@ -18,6 +18,11 @@ def optimize(db, req: OptimizeIn) -> dict:
     p, mat, mc, cfg = resolve(db, est)
     base_in = p.validate(est.inputs)
     fields = {f.key: f for f in p.fields if f.optimizable}
+    if p.id == "welding":
+        wire = base_in["process"] in ("GMAW", "FCAW", "SAW") and base_in["speed_basis"] == "deposition"
+        fields.pop("travel_speed" if wire else "wire_feed_speed", None)
+    if p.id == "plastic_extrusion" and base_in["output_rate"] is None:
+        fields.pop("output_rate", None)
     errors, bounds, keys = {}, [], []
     chosen = req.variables or {k: (max(base_in[k] * .5, fields[k].min or 0), base_in[k] * 1.5) for k in fields if isinstance(base_in.get(k), (int, float)) and base_in[k] > 0}
     for k, (lo, hi) in chosen.items():

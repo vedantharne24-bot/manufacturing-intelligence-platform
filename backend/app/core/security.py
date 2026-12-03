@@ -1,20 +1,20 @@
+import re
 import time
-from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import Argon2Error
 from fastapi import Depends, HTTPException
 from fastapi.security import OAuth2PasswordBearer
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 from ..database.session import get_db
-from ..models.tables import User
+from ..models.tables import FailedSignIn, User
 from .config import settings
 
 _ph = PasswordHasher()
 oauth = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
 RANK = {"viewer": 0, "engineer": 1, "admin": 2}
-_fails: dict[str, deque] = defaultdict(deque)
 
 
 def hash_password(p): return _ph.hash(p)
@@ -27,19 +27,20 @@ def verify_password(p, h):
         return False
 
 
-def throttle(key: str):
-    """Five failures in ten minutes lock the account key for the rest of the window."""
-    q = _fails[key]
-    while q and time.time() - q[0] > 600:
-        q.popleft()
-    if len(q) >= 5:
+def throttle(db: Session, key: str):
+    """Five failures in ten minutes lock the key until the window passes."""
+    n = db.scalar(select(func.count(FailedSignIn.id)).where(FailedSignIn.key == key, FailedSignIn.at > time.time() - 600))
+    if n >= 5:
         raise HTTPException(429, "Too many failed sign-ins. Try again in ten minutes.")
 
 
-def record_failure(key): _fails[key].append(time.time())
+def record_failure(db: Session, key: str):
+    db.execute(delete(FailedSignIn).where(FailedSignIn.at < time.time() - 600))
+    db.add(FailedSignIn(key=key[:200], at=time.time())); db.commit()
 
 
-def clear_failures(key): _fails.pop(key, None)
+def clear_failures(db: Session, key: str):
+    db.execute(delete(FailedSignIn).where(FailedSignIn.key == key)); db.commit()
 
 
 def create_token(u: User):
@@ -66,3 +67,9 @@ def require(role: str):
             raise HTTPException(403, f"This action needs the {role} role.")
         return u
     return dep
+
+
+def clean_code(text: str) -> str:
+    """Accept a generated code pasted with surrounding words, spaces or capitals; leave any other code as typed."""
+    m = re.search(r"[0-9a-f]{5}(?:-[0-9a-f]{5}){3}", text.lower())
+    return m.group(0) if m else text.strip()

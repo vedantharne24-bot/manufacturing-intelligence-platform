@@ -12,3 +12,6 @@ data/external/
 ml/model_registry/
 catboost_info/
 Project-Walkthrough.mp4
+
+.vercel
+.env*

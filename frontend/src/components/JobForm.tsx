@@ -27,14 +27,21 @@ export const num = (s: string) => s === '' ? null : Number(s)
 
 /** Hide fields that the chosen option makes irrelevant, so the form follows the process. */
 export function visible(process: string, f: FieldDef, v: Dict): boolean {
+  if (f.key === 'passes') return !(v.finished_diameter || v.stock_to_remove || v.stock_allowance)
+  if (process === 'cnc_machining' && f.key === 'path_length') return !v.removal_volume
+  if (process === 'mixing_blending' && f.key === 'mixing_duration') return !v.target_revolutions
+  if (process === 'plastic_extrusion' && f.key === 'flow_efficiency') return !v.output_rate
   if (process === 'sheet_metal') {
     const cut = v.cutting_method, thermal = ['laser', 'plasma', 'waterjet'].includes(cut)
-    if (['cutting_speed', 'beam_power', 'source_efficiency', 'pierce_time'].includes(f.key)) return thermal
+    if (['cutting_speed', 'speed_thickness', 'beam_power', 'source_efficiency', 'pierce_time'].includes(f.key)) return thermal
     if (f.key === 'gas_flow') return cut === 'laser' || cut === 'plasma'
     if (f.key === 'stroke_time') return !thermal
   }
   if (process === 'welding') {
     if (f.key === 'weld_size') return v.weld_type === 'fillet'
+    const wired = ['GMAW', 'FCAW', 'SAW'].includes(v.process)
+    if (f.key === 'speed_basis') return wired
+    if (f.key === 'travel_speed') return !wired || v.speed_basis !== 'deposition'
     if (f.key === 'root_gap') return v.weld_type !== 'fillet'
     if (f.key === 'wire_feed_speed') return ['GMAW', 'FCAW', 'SAW'].includes(v.process)
   }

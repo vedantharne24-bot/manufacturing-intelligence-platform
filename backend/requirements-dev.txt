@@ -1,5 +1,4 @@
--r requirements.txt
-mlflow>=2.14
+-r requirements-train.txt
 pytest>=8
 pytest-cov
 httpx>=0.27

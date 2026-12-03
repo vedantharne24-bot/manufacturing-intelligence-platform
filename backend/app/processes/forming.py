@@ -20,9 +20,11 @@ def sheet(p, m, mc):
     if thermal:
         if not p["cutting_speed"]:
             raise ProcessInputError({"cutting_speed": "Required for laser, plasma and waterjet cutting."})
-        cut = p["cutting_length"] / (p["cutting_speed"] * 1000 / 60)
+        speed = p["cutting_speed"] * (p["speed_thickness"] / t if p["speed_thickness"] else 1)
+        cut = p["cutting_length"] / (speed * 1000 / 60)
+        r.metric("Cutting speed used", speed, "m/min", "entered speed x speed thickness / thickness")
         pierce = (p["holes"] + 1) * p["pierce_time"]
-        r.steps = [Step("Profile cutting", cut, "cut length / cutting speed"), Step("Piercing", pierce, "(holes + 1) x pierce time")]
+        r.steps = [Step("Profile cutting", cut, "cut length / cutting speed used"), Step("Piercing", pierce, "(holes + 1) x pierce time")]
         r.thermal_power_kw = p["beam_power"] / p["source_efficiency"] if p["beam_power"] else 0.0
         thermal_s = cut + pierce
     else:
@@ -81,6 +83,7 @@ SHEET = ProcessDef("sheet_metal", "Sheet Metal Fabrication", "Forming", "Cutting
     F("cutting_method", "Cutting method", "", "laser", type="select", options=(("laser", "Laser"), ("plasma", "Plasma"), ("waterjet", "Abrasive waterjet"), ("shear", "Guillotine shear"), ("punch", "Punch press")), group="Cutting"),
     F("cutting_length", "Cutting length", "mm", 1800, 0, 1e6, group="Cutting", exclusive_min=True),
     F("cutting_speed", "Cutting speed", "m/min", 6, 0, 120, group="Cutting", exclusive_min=True, optional=True, optimizable=True, help="Thermal and waterjet cutting only."),
+    F("speed_thickness", "Thickness that speed is for", "mm", 2, 0, 60, group="Cutting", exclusive_min=True, optional=True, help="Speed is scaled as 1 / thickness, an approximation. Leave empty to use the speed as entered."),
     F("beam_power", "Beam / arc power", "kW", 3, 0, 60, group="Cutting", optional=True),
     F("source_efficiency", "Wall-plug efficiency", "", .3, .01, 1, group="Cutting"),
     F("pierce_time", "Pierce time", "s", .6, 0, 60, group="Cutting"),
@@ -107,15 +110,25 @@ def welding(p, m, mc):
     amax = mc["limits"].get("max_current_a")
     if amax and p["current"] > amax:
         r.violate(f"Current {p['current']:g} A exceeds the power source limit of {amax:g} A.", "current")
-    arc = eq.arc_time_s(p["weld_length"], p["travel_speed"], p["passes"])
+    leg = p["weld_size"]
+    area = leg ** 2 / 2 if p["weld_type"] == "fillet" else p["thickness"] * (p["root_gap"] + p["thickness"] * .577) if p["weld_type"] == "v_groove" else p["thickness"] * p["root_gap"] + .1 * p["thickness"] ** 2
+    v = p["travel_speed"]
+    if p["speed_basis"] == "deposition" and proc in ("GMAW", "FCAW", "SAW"):
+        if not p["wire_feed_speed"]:
+            raise ProcessInputError({"wire_feed_speed": "Required for wire-fed processes."})
+        v = pi * p["wire_diameter"] ** 2 / 4 * p["wire_feed_speed"] * 1000 / 60 * DEPO[proc] * p["passes"] / (area * 1.1)
+    if not v:
+        raise ProcessInputError({"travel_speed": "Required for this process or speed basis."})
+    arc = eq.arc_time_s(p["weld_length"], v, p["passes"])
     r.steps = [Step("Arc-on time", arc, "passes x weld length / travel speed"),
                Step("Arc-off time", arc * (100 / p["operating_factor"] - 1), "arc time x (1 / operating factor - 1)"),
                Step("Interpass cleaning", (p["passes"] - 1) * p["interpass_time"], "(passes - 1) x interpass time")]
     arc_kw = p["voltage"] * p["current"] / 1000
     r.thermal_power_kw = arc_kw / p["source_efficiency"] * arc / max(r.process_seconds, 1e-9)
-    hi = eq.heat_input_kj_mm(p["voltage"], p["current"], p["travel_speed"], ETA[proc])
-    leg = p["weld_size"]
+    hi = eq.heat_input_kj_mm(p["voltage"], p["current"], v, ETA[proc])
     area = leg ** 2 / 2 if p["weld_type"] == "fillet" else p["thickness"] * (p["root_gap"] + p["thickness"] * .577) if p["weld_type"] == "v_groove" else p["thickness"] * p["root_gap"] + .1 * p["thickness"] ** 2
+    r.metric("Travel speed used", v, "mm/s", "wire volume x deposition efficiency x passes / (1.1 joint area), or entered")
+    r.derived = {"travel_cm_min": v * 6}
     dep = area * p["weld_length"] * 1e-9 * m["density"] * 1.1
     filler = dep / DEPO[proc]
     if proc in ("GMAW", "FCAW", "SAW"):
@@ -154,10 +167,11 @@ WELDING = ProcessDef("welding", "Welding", "Joining", "Arc welding time, heat in
     F("root_gap", "Root gap", "mm", 2, 0, 20, group="Joint", help="Used for butt welds."),
     F("current", "Welding current", "A", 180, 1, 2000, group="Arc"),
     F("voltage", "Welding voltage", "V", 22, 5, 60, group="Arc"),
-    F("travel_speed", "Travel speed", "mm/s", 7, 0, 100, group="Arc", exclusive_min=True, optimizable=True),
+    F("speed_basis", "Travel speed from", "", "deposition", type="select", options=(("deposition", "Wire feed and joint size"), ("entered", "Entered value")), group="Arc", optional=True),
+    F("travel_speed", "Travel speed", "mm/s", 7, 0, 100, group="Arc", exclusive_min=True, optional=True, optimizable=True),
     F("passes", "Number of weld passes", "", 1, 1, 200, "integer", group="Arc"),
     F("wire_diameter", "Electrode / wire diameter", "mm", 1.2, .5, 8, group="Electrode"),
-    F("wire_feed_speed", "Wire feed speed", "m/min", 5.5, 0, 30, group="Electrode", optional=True, help="Wire-fed processes only."),
+    F("wire_feed_speed", "Wire feed speed", "m/min", 5.5, 0, 30, group="Electrode", optional=True, optimizable=True, exclusive_min=True, help="Wire-fed processes only."),
     F("operating_factor", "Operating factor", "%", 35, 1, 100, group="Non-arc", help="Arc time as a share of weld cycle: about 30-40 % manual, 60-80 % robotic."),
     F("interpass_time", "Interpass cleaning", "s", 45, 0, 3600, group="Non-arc"),
     F("source_efficiency", "Power source efficiency", "", .85, .3, 1, group="Arc"),
@@ -177,7 +191,15 @@ def press(p, m, mc):
         r.violate(f"Operating pressure exceeds the machine limit of {mc['limits']['max_pressure_bar']:g} bar.", "operating_pressure")
     if mc["limits"].get("max_stroke_mm") and p["stroke_length"] > mc["limits"]["max_stroke_mm"]:
         r.violate(f"Stroke exceeds the machine limit of {mc['limits']['max_stroke_mm']:g} mm.", "stroke_length")
-    if p["forming_stroke"] > p["stroke_length"]:
+    fs = p["forming_stroke"]
+    if not fs:
+        if p["operation"] == "deep_draw":
+            fs = max((p["blank_length"] ** 2 - p["punch_diameter"] ** 2) / (4 * p["punch_diameter"]), 0) + 2 * p["thickness"]
+        elif p["operation"] == "blanking":
+            fs = 1.5 * p["thickness"]
+        else:
+            raise ProcessInputError({"forming_stroke": "Required for pressing / compaction."})
+    if fs > p["stroke_length"]:
         r.violate("Forming stroke cannot exceed the total stroke.", "forming_stroke")
     t = p["thickness"]
     if p["operation"] == "deep_draw":
@@ -197,8 +219,8 @@ def press(p, m, mc):
         area = p["blank_length"] * p["blank_width"]
     if need > avail:
         r.violate(f"Required force {need:.0f} kN exceeds the {avail:.0f} kN available at {p['operating_pressure']:g} bar.", "operating_pressure")
-    fast = p["stroke_length"] - p["forming_stroke"]
-    ta, tf, tr = fast / p["approach_speed"], p["forming_stroke"] / p["press_speed"], p["stroke_length"] / p["return_speed"]
+    fast = max(p["stroke_length"] - fs, 0)
+    ta, tf, tr = fast / p["approach_speed"], fs / p["press_speed"], p["stroke_length"] / p["return_speed"]
     per = ta + tf + p["dwell_time"] + tr
     if p["cycle_time"]:
         if p["cycle_time"] < per * .5:
@@ -208,11 +230,12 @@ def press(p, m, mc):
         n = p["strokes"]
         r.steps = [Step("Fast approach", ta * n, "(stroke - forming stroke) / approach speed"), Step("Forming", tf * n, "forming stroke / pressing speed"),
                    Step("Dwell", p["dwell_time"] * n, "strokes x dwell"), Step("Return", tr * n, "stroke / return speed")]
-    work = min(need, avail) * p["forming_stroke"] * p["strokes"]      # kN mm = J
+    work = min(need, avail) * fs * p["strokes"]      # kN mm = J
     r.shaft_power_kw = work / 1000 / max(r.process_seconds, 1e-9)
     r.material_kg = (pi * p["blank_length"] ** 2 / 4 if p["operation"] == "deep_draw" else p["blank_length"] * p["blank_width"]) * t * 1e-9 * m["density"]
     r.part_kg = pi * p["punch_diameter"] ** 2 / 4 * t * 1e-9 * m["density"] if p["operation"] == "blanking" else r.material_kg
     r.part_kg = min(r.part_kg, r.material_kg)
+    r.metric("Forming stroke", fs, "mm", "cup height (Db^2 - Dp^2) / 4 Dp + 2 t, 1.5 t for blanking, or entered")
     r.metric("Available ram force", avail, "kN", "p A")
     r.metric("Required force", need, "kN", {"deep_draw": "pi Dp t UTS (Db/Dp - 0.7)", "blanking": "tau pi Dp t", "compaction": "p_form A"}[p["operation"]])
     r.metric("Capacity used", need / p["press_capacity"] * 100, "%")
@@ -233,7 +256,7 @@ PRESS = ProcessDef("hydraulic_pressing", "Hydraulic Pressing", "Forming", "Deep 
     F("ram_diameter", "Ram diameter", "mm", 220, 5, 3000, group="Press"),
     F("operating_pressure", "Operating pressure", "bar", 200, 1, 700, group="Press"),
     F("stroke_length", "Stroke length", "mm", 300, 1, 5000, group="Press"),
-    F("forming_stroke", "Forming stroke", "mm", 70, .1, 5000, group="Press"),
+    F("forming_stroke", "Forming stroke", "mm", None, .1, 5000, group="Press", optional=True, help="Leave empty to calculate from the part; required for compaction."),
     F("approach_speed", "Approach speed", "mm/s", 200, .1, 2000, group="Press", optimizable=True),
     F("press_speed", "Pressing speed", "mm/s", 15, .1, 500, group="Press", optimizable=True),
     F("return_speed", "Return speed", "mm/s", 180, .1, 2000, group="Press", optimizable=True),

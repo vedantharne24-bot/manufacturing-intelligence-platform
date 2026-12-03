@@ -16,4 +16,4 @@ Estimate: validate inputs, process physics, batch timing, energy, cost, then mod
 
 Training: group-separated train/validation/test split; preprocessing inside the pipeline; candidates screened and tuned by grouped cross-validation; test scored once; 90 % interval from out-of-fold residuals; SHAP.
 
-Security: Argon2 hashes, signed tokens, roles viewer < engineer < admin enforced in the API, sign-in throttling per account (in memory, per server process), upload type, content and size checks, spreadsheet formula neutralisation, secrets only from the environment. The token is kept in browser local storage, so serve the app over HTTPS and only from a trusted origin.
+Security: Argon2 hashes, signed tokens, roles viewer < engineer < admin enforced in the API, sign-in throttling per account (kept in the database), upload type, content and size checks, spreadsheet formula neutralisation, secrets only from the environment. The token is kept in browser local storage, so serve the app over HTTPS and only from a trusted origin.

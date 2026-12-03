@@ -48,6 +48,14 @@ test('changing an input changes the result', async () => {
   const v = page.locator('dd').first(); await expect(page.getByText('Not feasible')).toHaveCount(0); await page.waitForTimeout(800); const a = await v.textContent()
   await page.getByLabel('Feed rate').fill('0.1'); await expect(v).not.toHaveText(a!); await page.getByLabel('Feed rate').fill('0.2'); await expect(v).toHaveText(a!)
 })
+test('time reacts visibly, and an input without effect says so', async () => {
+  const t = page.locator('dl div', { hasText: 'Time per component' }).locator('dd').first(); await page.waitForTimeout(900)
+  for (const [l, v, back] of [['Workpiece diameter', '90', '60'], ['Finished diameter', '48', '54'], ['Depth of cut', '0.75', '1.5'], ['Spindle speed', '850', '800']]) {
+    const a = await t.textContent(); await page.getByLabel(l).fill(v); await expect(t, l).not.toHaveText(a!); await expect(page.locator('p[role=status]')).toContainText(l); if (l === 'Workpiece diameter') { await page.waitForTimeout(900); await page.screenshot({ path: `${SHOT}/time-change.png` }) }
+    await page.getByLabel(l).fill(back); await expect(t).toHaveText(a!)
+  }
+  await page.getByLabel('Tool nose radius').fill('1.2'); await expect(page.locator('p[role=status]')).toContainText('changed none of the figures'); await page.getByLabel('Tool nose radius').fill('0.8'); await page.waitForTimeout(900)
+})
 test('wrong material is flagged for the model', async () => {
   await page.getByRole('tab', { name: 'Model cross-check' }).click(); await expect(page.getByText('Outside training data').first()).toBeVisible(); await page.screenshot({ path: `${SHOT}/estimator-model.png` })
   for (const t of ['Time', 'Electricity', 'What if', 'Method', 'Cost']) { await page.getByRole('tab', { name: t, exact: true }).click(); await page.waitForTimeout(500) ; if (t === 'What if') await page.screenshot({ path: `${SHOT}/estimator-whatif.png` }) }

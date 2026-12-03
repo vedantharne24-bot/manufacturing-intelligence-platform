@@ -51,9 +51,9 @@ def auth_status(db: Session = Depends(get_db)):
 def register(b: S.Register, db: Session = Depends(get_db)):
     first = not db.scalar(select(func.count(User.id)))
     if first and settings.setup_code:
-        sec.throttle("setup")
-        if not secrets.compare_digest(b.setup_code.encode(), settings.setup_code.encode()):
-            sec.record_failure("setup")
+        sec.throttle(db, "setup")
+        if not secrets.compare_digest(sec.clean_code(b.setup_code).encode(), settings.setup_code.encode()):
+            sec.record_failure(db, "setup")
             raise HTTPException(403, "The setup code is incorrect.")
     if not first and not settings.allow_registration:
         raise HTTPException(403, "Registration is closed. Ask an administrator.")
@@ -69,13 +69,13 @@ def register(b: S.Register, db: Session = Depends(get_db)):
 
 @api.post("/auth/login")
 def login(f: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
-    key = f.username.lower()
-    sec.throttle(key)
+    key = f.username.lower()[:200]
+    sec.throttle(db, key)
     u = db.scalar(select(User).where(User.email == key))
     if not u or not u.active or not sec.verify_password(f.password, u.password_hash):
-        sec.record_failure(key)
+        sec.record_failure(db, key)
         raise HTTPException(401, "Email or password is incorrect.")
-    sec.clear_failures(key)
+    sec.clear_failures(db, key)
     return {"access_token": sec.create_token(u), "token_type": "bearer", "user": row(u)}
 
 

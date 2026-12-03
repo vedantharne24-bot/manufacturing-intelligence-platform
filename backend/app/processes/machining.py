@@ -53,9 +53,15 @@ def cnc(p, m, mc):
         r.violate(f"3D feed {fv:.0f} mm/min exceeds the machine limit of {lim:.0f} mm/min.", "feed_x")
     if p["width_of_cut"] > p["tool_diameter"]:
         r.violate("Width of cut cannot exceed the tool diameter.", "width_of_cut")
-    cut = p["operations"] * p["path_length"] / fv * 60
+    path = (p["path_length"] or 0) * p["operations"]
+    if p["removal_volume"]:
+        path = p["removal_volume"] * 1000 / (p["depth_of_cut"] * p["width_of_cut"])
+    elif not p["path_length"]:
+        from .base import ProcessInputError
+        raise ProcessInputError({"removal_volume": "Give the volume to remove, or a toolpath length."})
+    cut = path / fv * 60
     rapid = p["operations"] * p["rapid_distance"] / p["rapid_rate"] * 60
-    r.steps = [Step("Cutting", cut, "operations x path length / |F|"), Step("Rapid positioning", rapid, "operations x rapid distance / rapid rate"),
+    r.steps = [Step("Cutting", cut, "path / |F|; path = volume / (ap ae), or operations x entered path length"), Step("Rapid positioning", rapid, "operations x rapid distance / rapid rate"),
                Step("In-cycle tool changes", (p["operations"] - 1) * p["atc_time"], "(operations - 1) x ATC time")]
     fz = fv / (p["teeth"] * p["spindle_mean"])
     h = max(eq.milling_mean_chip(fz, min(p["width_of_cut"], p["tool_diameter"]), p["tool_diameter"]), 1e-4)
@@ -72,6 +78,7 @@ def cnc(p, m, mc):
         r.violate("The toolpath removes more material than the stock contains. Check path length, depth, width or stock volume.", "path_length")
     r.part_kg = max(r.material_kg - removed, 0)
     _tool_life(r, vc, m, cut / 60)
+    r.metric("Total toolpath length", path, "mm", "V / (ap ae) when a volume is given")
     r.metric("3D feed vector", fv, "mm/min", "F = sqrt(X^2 + Y^2 + Z^2)")
     r.metric("Feed per tooth", fz, "mm", "F / (z n)")
     r.metric("Cutting speed", vc, "m/min", "pi D n / 1000")
@@ -96,7 +103,8 @@ CNC = ProcessDef("cnc_machining", "CNC Machining", "Material removal", "Multi-ax
     F("teeth", "Number of teeth", "", 4, 1, 40, "integer", group="Tool"),
     F("depth_of_cut", "Depth of cut", "mm", 2, 0, 100, group="Engagement", exclusive_min=True),
     F("width_of_cut", "Width of cut", "mm", 5, 0, 200, group="Engagement", exclusive_min=True),
-    F("path_length", "Toolpath length per operation", "mm", 3000, 0, 1e7, group="Geometry", exclusive_min=True),
+    F("removal_volume", "Volume to remove", "cm3", 90, 0, 1e6, group="Geometry", exclusive_min=True, optional=True, help="Sets the toolpath from depth and width of cut. Leave empty to enter a toolpath length."),
+    F("path_length", "Toolpath length per operation", "mm", 3000, 0, 1e7, group="Geometry", exclusive_min=True, optional=True, help="Used when no volume is given."),
     F("operations", "Number of operations", "", 3, 1, 200, "integer", group="Geometry"),
     F("stock_volume", "Stock volume", "cm3", 400, 0, 1e6, group="Geometry", exclusive_min=True),
     F("rapid_distance", "Rapid distance per operation", "mm", 600, 0, 1e6, group="Non-cutting"),
@@ -110,7 +118,16 @@ def turning(p, m, mc):
     r = ProcessResult([], 0, 0, 0, drive_efficiency=mc["efficiency"])
     n, f, ap, d = p["spindle_speed"], p["feed_rate"], p["depth_of_cut"], p["workpiece_diameter"]
     _rpm_check(r, n, mc)
-    if 2 * ap * p["passes"] >= d:
+    passes = p["passes"]
+    if p["finished_diameter"]:
+        if p["finished_diameter"] >= d:
+            from .base import ProcessInputError
+            raise ProcessInputError({"finished_diameter": "Must be smaller than the workpiece diameter."})
+        passes = ceil((d - p["finished_diameter"]) / (2 * ap) - 1e-9)
+    elif not passes:
+        from .base import ProcessInputError
+        raise ProcessInputError({"finished_diameter": "Give a finished diameter, or a number of passes."})
+    if not p["finished_diameter"] and 2 * ap * passes >= d:
         r.violate("Total radial depth removes the whole diameter.", "depth_of_cut")
     for key, lab, val in (("max_diameter_mm", "diameter", d), ("max_length_mm", "length", p["workpiece_length"])):
         lim = mc["limits"].get(key)
@@ -122,8 +139,8 @@ def turning(p, m, mc):
     L = p["cut_length"] + p["approach"]
     if p["cut_length"] > p["workpiece_length"]:
         r.violate("Cut length cannot exceed the workpiece length.", "cut_length")
-    t = eq.turning_time_min(L, f, n) * 60 * p["passes"]
-    ret = p["passes"] * p["return_time"]
+    t = eq.turning_time_min(L, f, n) * 60 * passes
+    ret = passes * p["return_time"]
     r.steps = [Step("Turning", t, "passes x (cut length + approach) / (f n)"), Step("Tool return", ret, "passes x return time")]
     vc = eq.cutting_speed(d, n)
     k = radians(p["approach_angle"])
@@ -136,17 +153,18 @@ def turning(p, m, mc):
     if peak > cap:
         r.violate(f"Cutting power {peak:.2f} kW exceeds the {cap:.2f} kW available at the spindle.", "depth_of_cut")
     r.material_kg = pi / 4 * d * d * p["workpiece_length"] * 1e-9 * m["density"]
-    d2 = max(d - 2 * ap * p["passes"], 0)
+    d2 = p["finished_diameter"] or max(d - 2 * ap * passes, 0)
     r.part_kg = r.material_kg - pi / 4 * (d * d - d2 * d2) * min(p["cut_length"], p["workpiece_length"]) * 1e-9 * m["density"]
     _tool_life(r, vc, m, t / 60)
     r.metric("Cutting speed", vc, "m/min", "pi D n / 1000")
+    r.metric("Passes", passes, "", "ceil((D - finished D) / (2 ap))")
     r.metric("Feed velocity", f * n, "mm/min", "f n")
     r.metric("Material removal rate", q / 1000, "cm3/min", "vc ap f")
     r.metric("Specific cutting force", kc, "N/mm2", "kc1.1 h^-mc (1 - rake/100)")
     r.metric("Main cutting force", kc * ap * f, "N", "kc ap f")
     r.metric("Peak cutting power", peak, "kW", "Q kc / 60e6")
     r.metric("Ideal roughness Ra", eq.ideal_roughness_ra_um(f, p["nose_radius"]), "um", "f^2 / (32 r) x 1000")
-    r.metric("Finished diameter", d2, "mm", "D - 2 ap passes")
+    r.metric("Finished diameter", d2, "mm", "entered, or D - 2 ap passes")
     if f > .8 * p["nose_radius"]:
         r.warn("Feed above 80 % of the nose radius gives a poor surface and risks edge breakage.", "feed_rate")
     r.derived = {"vc": vc, "chip_area": ap * f}
@@ -166,12 +184,18 @@ def milling(p, m, mc):
     ae = p["width_of_cut"]
     if ae > D:
         r.violate("Width of cut cannot exceed the cutter diameter.", "width_of_cut")
-    if p["depth_of_cut"] * p["passes"] > p["workpiece_height"]:
-        r.violate("Depth of cut x passes is larger than the workpiece height.", "passes")
+    passes, removed_h = p["passes"], p["depth_of_cut"] * (p["passes"] or 0)
+    if p["stock_to_remove"]:
+        passes, removed_h = ceil(p["stock_to_remove"] / p["depth_of_cut"] - 1e-9), p["stock_to_remove"]
+    elif not passes:
+        from .base import ProcessInputError
+        raise ProcessInputError({"stock_to_remove": "Give the height to remove, or a number of passes."})
+    if removed_h > p["workpiece_height"]:
+        r.violate("Height to remove is larger than the workpiece height.", "passes")
     tracks = ceil(p["workpiece_width"] / ae - 1e-9)
     L = p["workpiece_length"] + D / 2 + p["overtravel"]
-    t = p["passes"] * tracks * L / vf * 60
-    ret = p["passes"] * tracks * L / p["rapid_rate"] * 60
+    t = passes * tracks * L / vf * 60
+    ret = passes * tracks * L / p["rapid_rate"] * 60
     r.steps = [Step("Milling", t, "passes x tracks x (L + D/2 + overtravel) / (fz z n)"), Step("Return strokes", ret, "passes x tracks x L / rapid rate")]
     h = max(eq.milling_mean_chip(p["feed_per_tooth"], min(ae, D), D), 1e-4)
     kc = eq.kienzle_kc(m["kc11"], m["mc"], h)
@@ -182,11 +206,12 @@ def milling(p, m, mc):
     if peak > cap:
         r.violate(f"Cutting power {peak:.2f} kW exceeds the {cap:.2f} kW available at the spindle.", "depth_of_cut")
     r.material_kg = p["workpiece_length"] * p["workpiece_width"] * p["workpiece_height"] * 1e-9 * m["density"]
-    r.part_kg = r.material_kg * max(1 - p["depth_of_cut"] * p["passes"] / p["workpiece_height"], 0)
+    r.part_kg = r.material_kg * max(1 - removed_h / p["workpiece_height"], 0)
     vc = eq.cutting_speed(D, n)
     _tool_life(r, vc, m, t / 60)
     r.metric("Table feed", vf, "mm/min", "fz z n")
     r.metric("Cutting speed", vc, "m/min", "pi D n / 1000")
+    r.metric("Passes", passes, "", "ceil(height to remove / ap)")
     r.metric("Tracks per layer", tracks, "", "ceil(W / ae)")
     r.metric("Material removal rate", q / 1000, "cm3/min", "ap ae vf")
     r.metric("Specific cutting force", kc, "N/mm2", "kc1.1 hm^-mc")
@@ -259,10 +284,16 @@ def grinding(p, m, mc):
         r.violate(f"Wheel speed {vs:g} m/s exceeds the wheel's rated safe speed of {p['wheel_rating']:g} m/s.", "wheel_speed")
     if p["cross_feed"] > p["wheel_width"]:
         r.violate("Cross-feed cannot exceed the wheel width.", "cross_feed")
+    passes, removed = p["passes"], ap * (p["passes"] or 0)
+    if p["stock_allowance"]:
+        passes, removed = ceil(p["stock_allowance"] / ap - 1e-9), p["stock_allowance"]
+    elif not passes:
+        from .base import ProcessInputError
+        raise ProcessInputError({"stock_allowance": "Give a grinding allowance, or a number of passes."})
     tracks = ceil(p["grinding_width"] / p["cross_feed"] - 1e-9)
     stroke = p["workpiece_length"] + 2 * p["overrun"]
     per = stroke / (vw * 1000 / 60)
-    grind = p["passes"] * tracks * per
+    grind = passes * tracks * per
     spark = p["spark_out"] * tracks * per
     dress = p["dressing_time"] / p["parts_per_dress"]
     r.steps = [Step("Grinding", grind, "passes x tracks x stroke / vw"), Step("Spark-out", spark, "spark-out passes x tracks x stroke / vw"),
@@ -275,12 +306,13 @@ def grinding(p, m, mc):
         r.violate(f"Grinding power {peak:.2f} kW exceeds the {cap:.2f} kW available.", "grinding_depth")
     vol = p["workpiece_length"] * p["grinding_width"] * p["workpiece_height"]
     r.material_kg = vol * 1e-9 * m["density"]
-    r.part_kg = max(r.material_kg - p["workpiece_length"] * p["grinding_width"] * ap * p["passes"] * 1e-9 * m["density"], 0)
+    r.part_kg = max(r.material_kg - p["workpiece_length"] * p["grinding_width"] * removed * 1e-9 * m["density"], 0)
     heq = ap * vw * 1000 / 60 / (vs * 1000) * 1000
     r.metric("Material removal rate", q * 60 / 1000, "cm3/min", "ap b vw")
     r.metric("Speed ratio vs/vw", vs * 60 / vw, "", "60 vs / vw")
     r.metric("Equivalent chip thickness", heq, "um", "heq = ap vw / vs")
     r.metric("Peak grinding power", peak, "kW", "Q' u")
+    r.metric("Passes", passes, "", "ceil(allowance / ap)")
     r.metric("Tracks", tracks, "", "ceil(width / cross-feed)")
     r.metric("Arc contact length", (ap * p["wheel_diameter"]) ** .5, "mm", "lc = sqrt(ap ds)")
     if heq > 1:
@@ -292,12 +324,13 @@ def grinding(p, m, mc):
 
 TURNING = ProcessDef("conventional_turning", "Conventional Turning", "Material removal", "Longitudinal turning on a centre lathe.", (
     F("workpiece_diameter", "Workpiece diameter", "mm", 60, 1, 3000, group="Workpiece", exclusive_min=False),
+    F("finished_diameter", "Finished diameter", "mm", 54, 0, 3000, group="Workpiece", exclusive_min=True, optional=True, help="Sets the number of passes. Leave empty to enter passes."),
     F("workpiece_length", "Workpiece length", "mm", 200, 1, 10000, group="Workpiece"),
     F("cut_length", "Cut length", "mm", 150, 0, 10000, group="Workpiece", exclusive_min=True),
     F("spindle_speed", "Spindle speed", "rpm", 800, 0, 10000, group="Cutting", exclusive_min=True, optimizable=True),
     F("feed_rate", "Feed rate", "mm/rev", .2, 0, 3, group="Cutting", exclusive_min=True, optimizable=True),
     F("depth_of_cut", "Depth of cut", "mm", 1.5, 0, 20, group="Cutting", exclusive_min=True),
-    F("passes", "Number of passes", "", 2, 1, 100, "integer", group="Cutting"),
+    F("passes", "Number of passes", "", 2, 1, 100, "integer", group="Cutting", optional=True, help="Used when no finished diameter is given."),
     F("nose_radius", "Tool nose radius", "mm", .8, .05, 5, group="Tool geometry"),
     F("rake_angle", "Rake angle", "deg", 6, -20, 30, group="Tool geometry"),
     F("approach_angle", "Cutting edge angle", "deg", 95, 15, 110, group="Tool geometry"),
@@ -309,13 +342,14 @@ MILLING = ProcessDef("milling", "Milling", "Material removal", "Face or slab mil
     F("workpiece_length", "Workpiece length", "mm", 250, 1, 10000, group="Workpiece"),
     F("workpiece_width", "Workpiece width", "mm", 100, 1, 5000, group="Workpiece"),
     F("workpiece_height", "Workpiece height", "mm", 40, 1, 2000, group="Workpiece"),
+    F("stock_to_remove", "Height to remove", "mm", 4, 0, 2000, group="Workpiece", exclusive_min=True, optional=True, help="Sets the number of passes. Leave empty to enter passes."),
     F("spindle_speed", "Spindle speed", "rpm", 900, 0, 40000, group="Cutting", exclusive_min=True, optimizable=True),
     F("feed_per_tooth", "Feed per tooth", "mm", .15, 0, 2, group="Cutting", exclusive_min=True, optimizable=True),
     F("cutter_diameter", "Cutter diameter", "mm", 63, 1, 500, group="Tool"),
     F("teeth", "Number of teeth", "", 5, 1, 40, "integer", group="Tool"),
     F("depth_of_cut", "Depth of cut", "mm", 2, 0, 50, group="Cutting", exclusive_min=True),
     F("width_of_cut", "Width of cut", "mm", 50, 0, 500, group="Cutting", exclusive_min=True, optimizable=True),
-    F("passes", "Number of passes", "", 2, 1, 100, "integer", group="Cutting"),
+    F("passes", "Number of passes", "", 2, 1, 100, "integer", group="Cutting", optional=True, help="Used when no height to remove is given."),
     F("overtravel", "Overtravel", "mm", 5, 0, 200, group="Non-cutting"),
     F("rapid_rate", "Return rate", "mm/min", 8000, 1, 120000, group="Non-cutting"),
 ), milling, METALS, "Varies spindle speed, feed per tooth and width of cut.", ("Groover ch. 22", "Kienzle model"))
@@ -339,7 +373,8 @@ GRINDING = ProcessDef("grinding", "Grinding", "Material removal", "Reciprocating
     F("wheel_speed", "Grinding wheel speed", "m/s", 30, 1, 200, group="Grinding", optimizable=True),
     F("work_speed", "Workpiece speed", "m/min", 15, 0, 60, group="Grinding", exclusive_min=True, optimizable=True),
     F("grinding_depth", "Grinding depth per pass", "um", 10, 0, 500, group="Grinding", exclusive_min=True),
-    F("passes", "Number of passes", "", 10, 1, 1000, "integer", group="Grinding"),
+    F("stock_allowance", "Grinding allowance", "mm", .1, 0, 50, group="Grinding", exclusive_min=True, optional=True, help="Sets the number of passes. Leave empty to enter passes."),
+    F("passes", "Number of passes", "", 10, 1, 1000, "integer", group="Grinding", optional=True, help="Used when no allowance is given."),
     F("spark_out", "Spark-out passes", "", 2, 0, 50, "integer", group="Grinding"),
     F("grinding_width", "Grinding width", "mm", 80, 0, 2000, group="Workpiece", exclusive_min=True),
     F("workpiece_length", "Workpiece length", "mm", 200, 0, 5000, group="Workpiece", exclusive_min=True),

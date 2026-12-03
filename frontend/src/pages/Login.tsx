@@ -34,7 +34,7 @@ export default function Login() {
           {up && <Input label="Name" value={f.name} onChange={set('name')} autoComplete="name" />}
           <Input label="Email" type="email" value={f.email} onChange={set('email')} autoComplete="username" />
           <Input label="Password" type="password" value={f.password} onChange={set('password')} autoComplete={up ? 'new-password' : 'current-password'} help={up ? 'At least 10 characters.' : undefined} />
-          {up && !st.data.has_users && st.data.needs_setup_code && <Input label="Setup code" type="password" autoComplete="off" value={f.setup_code} onChange={set('setup_code')} help="From the person who installed the server." />}
+          {up && !st.data.has_users && st.data.needs_setup_code && <Input label="Setup code" type="text" name="setup-code" spellCheck={false} autoComplete="off" value={f.setup_code} onChange={set('setup_code')} help="Four groups of five characters, such as 1a2b3-4c5d6-7e8f9-0a1b2." />}
           {err && <Notice tone="bad">{err}</Notice>}
           <button className="btn btn-main" disabled={busy || !f.email || !f.password || (up && !f.name)}>{busy ? 'Working' : up ? 'Create account' : 'Sign in'}</button>
           {st.data.has_users && st.data.allow_registration && <button type="button" className="text-cyan text-[13px] text-left hover:underline" onClick={() => { setMode(up ? 'in' : 'up'); setErr(null) }}>{up ? 'I already have an account' : 'Create an account'}</button>}

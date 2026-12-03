@@ -74,8 +74,9 @@ export const money = (v: number | null | undefined, c = 'INR') => v === null || 
 export function dur(s: number | null | undefined) {
   if (s === null || s === undefined || !Number.isFinite(s)) return '–'
   if (s < 90) return `${n(s, 1)} s`
-  if (s < 5400) return `${n(s / 60, 1)} min`
-  return `${n(s / 3600, 1)} h`
+  if (s < 3600) { const t = Math.round(s * 10) / 10, m = Math.floor(t / 60), r = +(t - m * 60).toFixed(1); return m === 60 ? '1 h' : r ? `${m} min ${r} s` : `${m} min` }
+  const t = Math.round(s / 60), h = Math.floor(t / 60), m = t % 60
+  return m ? `${n(h, 0)} h ${m} min` : `${n(h, 0)} h`
 }
 export const pct = (v: number | null | undefined, d = 1) => v === null || v === undefined ? '–' : `${v > 0 ? '+' : ''}${n(v, d)} %`
 export const when = (s: string) => new Date(s.endsWith('Z') || s.includes('+') ? s : s + 'Z').toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' })

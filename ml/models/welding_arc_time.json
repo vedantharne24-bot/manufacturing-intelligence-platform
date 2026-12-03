@@ -56,10 +56,7 @@
  },
  "levels": {},
  "planning": {
-  "travel_speed_cm_min": [
-   "travel_speed",
-   6.0
-  ],
+  "travel_speed_cm_min": "@travel_cm_min",
   "path_mm": "weld_length",
   "wire_feed_m_min": "wire_feed_speed"
  },

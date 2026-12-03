@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../App'
+import { visible } from '../components/JobForm'
 import { Cloud } from '../components/charts'
 import { Check, Empty, Input, Load, Loader, Notice, Page, Scroll, Section, Select, Tag, useAction } from '../components/ui'
 import { api, Dict, dur, money, n, pct, ProcessInfo, sig, useFetch } from '../lib/api'
@@ -15,7 +16,7 @@ export default function Optimization() {
         const e = q.data!.find(x => x.id === id) ?? q.data![0]
         if (!e) return <Empty title="No saved estimate" action={<Link className="btn btn-main" to="/app/estimator">Open the estimator</Link>}>Optimisation starts from a saved estimate.</Empty>
         const p = pq.data!.find(x => x.id === e.process)!
-        const vars = p.fields.filter(f => f.optimizable && typeof e.request.inputs[f.key] === 'number' && e.request.inputs[f.key] > 0)
+        const vars = p.fields.filter(f => f.optimizable && typeof e.request.inputs[f.key] === 'number' && e.request.inputs[f.key] > 0 && visible(p.id, f, e.request.inputs))
         const st = (k: string, cur: number) => b[k] ?? { on: true, lo: sig(cur * .5), hi: sig(cur * 1.5) }
         const go = () => act.run(async () => {
           const variables = Object.fromEntries(vars.filter(f => st(f.key, e.request.inputs[f.key]).on).map(f => { const s = st(f.key, e.request.inputs[f.key]); return [f.key, [Number(s.lo), Number(s.hi)]] }))

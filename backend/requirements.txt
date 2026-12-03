@@ -1,5 +1,5 @@
 fastapi>=0.115,<1
-uvicorn[standard]>=0.30
+uvicorn>=0.30
 pydantic>=2.7
 pydantic-settings>=2.3
 email-validator>=2.1
@@ -13,16 +13,10 @@ pandas>=2.2
 numpy>=1.26
 scipy>=1.13
 scikit-learn>=1.5
-xgboost>=2.0
-catboost>=1.2.7
 shap>=0.46
-optuna>=3.6
 joblib>=1.4
 openpyxl>=3.1
-xlrd>=2.0
-python-docx>=1.1
 reportlab>=4.2
-matplotlib>=3.9
 trimesh>=4.4
+networkx
 cascadio>=0.0.13
-pyarrow>=15        # pandas string columns stored inside the saved models
