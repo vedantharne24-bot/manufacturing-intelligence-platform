@@ -20,6 +20,7 @@ import pandas as pd
 import sklearn
 from sklearn.compose import ColumnTransformer
 from sklearn.dummy import DummyRegressor
+from sklearn.impute import SimpleImputer
 from sklearn.ensemble import ExtraTreesRegressor, GradientBoostingRegressor, HistGradientBoostingRegressor, RandomForestRegressor
 from sklearn.linear_model import LinearRegression, Ridge
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
@@ -225,6 +226,36 @@ def key_of(label: str) -> str:
     return ("c_" + k) if k[0].isdigit() else k
 
 
+def column_issue(s: pd.Series, name: str = "") -> str | None:
+    """Why a column cannot be a model input, or None if it can. Shared by the upload preview and training."""
+    n = len(s)
+    nn = int(s.notna().sum())
+    if nn == 0:
+        return "it is empty"
+    if nn < .4 * n:
+        return f"it is mostly empty ({100 - 100 * nn / n:.0f} % missing)"
+    u = int(s.nunique())
+    if u <= 1:
+        return "it has the same value in every row"
+    if pd.api.types.is_numeric_dtype(s):
+        v = s.dropna().values.astype(float)
+        step = np.diff(v)
+        if u == nn and nn > 2 and np.allclose(v, np.round(v)) and (np.all(step > 0) or np.all(step < 0)) and np.median(np.abs(step)) == 1:
+            return "it is a row number"          # whole numbers counting up (or down) in file order, gaps allowed
+        k = key_of(name)
+        if (k == "id" or k.endswith("_id") or k.startswith("id_")) and u > .9 * nn and np.allclose(v, np.round(v)):
+            return "it is an identifier (a different number in almost every row)"
+        return None
+    if u > .9 * nn and u > 20:
+        try:
+            if pd.to_datetime(s.dropna().astype(str), errors="coerce", format="mixed").notna().mean() > .9:
+                return "it holds dates or times, not a measured setting"
+        except (TypeError, ValueError):
+            pass
+        return "it is an identifier or free text (a different value in almost every row)"
+    return None
+
+
 def profile(df: pd.DataFrame) -> dict:
     """Columns as the training form needs them; suggests a target and roles."""
     cols = []
@@ -233,14 +264,11 @@ def profile(df: pd.DataFrame) -> dict:
         s = df[c]
         num = pd.api.types.is_numeric_dtype(s)
         u = int(s.nunique())
-        role = "feature"
-        if not num and u > MAX_LEVELS:
-            role = "ignore"                    # free text or an identifier
-        if num and len(s) > 2 and u == len(s) and np.allclose(np.diff(s.values.astype(float)), 1):
-            role = "ignore"                    # 1, 2, 3 ... a row number
+        why = column_issue(s, c)
+        role = "ignore" if why else "feature"
         cols.append({"name": c, "key": k, "kind": "number" if num else "text", "missing": int(s.isna().sum()), "unique": u,
                      "min": float(s.min()) if num and s.notna().any() else None, "max": float(s.max()) if num and s.notna().any() else None,
-                     "sample": [None if pd.isna(v) else (float(v) if num else str(v)) for v in s.head(3)], "role": role})
+                     "sample": [None if pd.isna(v) else (float(v) if num else str(v)) for v in s.head(3)], "role": role, "reason": why})
     numeric = [c for c in cols if c["kind"] == "number" and c["role"] != "ignore" and c["unique"] > 2]
     target = numeric[-1]["name"] if numeric else None
     for c in cols:
@@ -263,8 +291,11 @@ def _estimator(name, p):
 
 
 def _pipeline(num, cat, name, p):
-    pre = ColumnTransformer([("num", StandardScaler() if name in SCALED else "passthrough", list(num)),
-                             ("cat", OneHotEncoder(handle_unknown="ignore", sparse_output=False), list(cat))], verbose_feature_names_out=False)
+    # Missing numbers are filled with the training median, inside the pipeline so each fold learns its own;
+    # rare text values are pooled into one "infrequent" level so many-valued categories stay usable.
+    numeric = Pipeline([("fill", SimpleImputer(strategy="median", keep_empty_features=True)), ("scale", StandardScaler() if name in SCALED else "passthrough")])
+    text = OneHotEncoder(handle_unknown="infrequent_if_exist", max_categories=MAX_LEVELS, sparse_output=False)
+    pre = ColumnTransformer([("num", numeric, list(num)), ("cat", text, list(cat))], verbose_feature_names_out=False)
     return Pipeline([("pre", pre), ("model", _estimator(name, p))])
 
 
@@ -294,25 +325,37 @@ def train(df: pd.DataFrame, *, model_id: str, process: str, process_name: str, t
     if not pd.api.types.is_numeric_dtype(df[target]):
         raise ValueError(f"'{target}' must hold numbers to be predicted. It contains text.")
 
+    notes = []
+    # Adapt to the data: leave out columns that cannot inform a model, and say why.
+    labelled = df[df[target].notna()]
+    dropped = {f: why for f in features if (why := column_issue(labelled[f], f))}
+    if dropped:
+        notes.append("Left out: " + "; ".join(f"'{f}' because {w}" for f, w in dropped.items()) + ".")
+    features = [f for f in features if f not in dropped]
+    if not features:
+        raise ValueError("None of the chosen columns can be used as an input: " + "; ".join(f"'{f}' because {w}" for f, w in dropped.items()) + ". Choose measured settings or conditions.")
+
     # Work on safe keys; keep the original headers as labels.
     keys = dict(zip(df.columns, _unique([key_of(c) for c in df.columns])))
     d = df[[*features, target, *([group] if group else [])]].rename(columns=keys)
     num = {keys[f]: f for f in features if pd.api.types.is_numeric_dtype(df[f])}
     cat = {keys[f]: f for f in features if keys[f] not in num}
     for c in cat:
+        d[c] = d[c].astype(object).where(d[c].notna(), "missing").astype(str)
         if d[c].nunique() > MAX_LEVELS:
-            raise ValueError(f"'{cat[c]}' has {d[c].nunique()} different text values. That is an identifier or free text, not a category: leave it out, or use it as the group column.")
-        d[c] = d[c].astype(str)
+            notes.append(f"'{cat[c]}' has {d[c].nunique()} different values; the {MAX_LEVELS - 1} most common are used and the rest are pooled as one group.")
     tk, gk = keys[target], (keys[group] if group else None)
     feats = [*num, *cat]
     raw_n = len(d)
-    d = d.dropna(subset=feats + [tk]).reset_index(drop=True)
-    notes = []
+    d = d.dropna(subset=[tk]).reset_index(drop=True)        # rows without the answer cannot be learned from; gaps in inputs are filled
+    gaps = int(d[list(num)].isna().sum().sum()) if num else 0
+    if gaps:
+        notes.append(f"{gaps} missing input values were filled with the column median learned from the training rows.")
     if len(d) > MAX_ROWS:
         d = d.sample(MAX_ROWS, random_state=SEED).reset_index(drop=True)
         notes.append(f"A random sample of {MAX_ROWS} rows was used to keep training within the time limit.")
     if len(d) < MIN_ROWS:
-        raise ValueError(f"Only {len(d)} complete rows remain after removing rows with missing values. At least {MIN_ROWS} are needed.")
+        raise ValueError(f"Only {len(d)} rows have a value for '{target}'. At least {MIN_ROWS} are needed.")
     if d[tk].nunique() < 3:
         raise ValueError(f"'{target}' takes fewer than three different values, so there is nothing to learn.")
     if gk:
@@ -400,9 +443,9 @@ def train(df: pd.DataFrame, *, model_id: str, process: str, process_name: str, t
         "limitations": ["Trained only on the uploaded file; its quality, units and coverage were not independently checked.",
                         "For a new process, a processing-time model drives its time and cost estimates; for an existing process, the engineering equations stay in charge.", *notes],
         "features": {**num, **cat}, "numeric": list(num), "categorical": list(cat),
-        "integer_features": [c for c in num if np.allclose(X[c].values, np.round(X[c].values))],
+        "integer_features": [c for c in num if X[c].notna().any() and np.allclose(X[c].dropna().values, np.round(X[c].dropna().values))],
         "ranges": {c: {"min": float(X[c].iloc[devi].min()), "max": float(X[c].iloc[devi].max()), "median": float(X[c].iloc[devi].median())} for c in num},
-        "levels": {c: sorted(X[c].iloc[devi].astype(str).unique()) for c in cat},
+        "levels": {c: sorted(X[c].iloc[devi].astype(str).value_counts().index[:200]) for c in cat},
         "planning": None, "materials": [], "material_scope": "",
         "preprocessing": {"numeric": "StandardScaler" if win in SCALED else "passthrough", "categorical": "OneHotEncoder(handle_unknown=ignore)" if cat else "none"},
         "n_rows": len(d), "n_dropped_missing": raw_n - len(d), "n_duplicates": dup, "n_train": len(tr), "n_validation": len(va), "n_test": len(te),

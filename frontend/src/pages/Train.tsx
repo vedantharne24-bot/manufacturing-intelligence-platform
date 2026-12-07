@@ -16,7 +16,7 @@ function guess(col: string): { unit: string; kind: Kind } {
   const k = (Object.keys(UNITS) as Exclude<Kind, 'other'>[]).find(k => UNITS[k].includes(u))
   return { unit: u, kind: k ?? 'other' }
 }
-interface Col { name: string; key: string; kind: 'number' | 'text'; missing: number; unique: number; min: number | null; max: number | null; sample: any[]; role: 'feature' | 'target' | 'ignore' }
+interface Col { name: string; key: string; kind: 'number' | 'text'; missing: number; unique: number; min: number | null; max: number | null; sample: any[]; role: 'feature' | 'target' | 'ignore'; reason?: string | null }
 interface Profile { file: string; notes: string[]; rows: number; columns: Col[]; suggested_target: string | null; preview: { columns: string[]; rows: any[][] } }
 
 export default function Train() {
@@ -96,9 +96,9 @@ export default function Train() {
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-6 max-w-[960px]">
             {prof.columns.filter(c => c.name !== target && c.name !== group).map(c => <div key={c.name} className="flex items-center justify-between gap-2 border-b py-1">
               <Check label={c.name} checked={feats.includes(c.name)} onChange={v => setFeats(f => v ? [...f, c.name] : f.filter(x => x !== c.name))} />
-              <span className="text-[12px] text-mute whitespace-nowrap">{c.kind === 'number' ? (c.min !== null ? `${sig(c.min, 3)} to ${sig(c.max, 3)}` : 'number') : `text, ${c.unique} values`}{c.missing > 0 && `, ${c.missing} missing`}</span></div>)}
+              <span className="text-[12px] text-mute whitespace-nowrap" title={c.reason ? `Left out by default: ${c.reason}.` : undefined}>{c.reason ? <span className="text-amber">not usable: {c.reason.replace(/^it (is|has|holds) /, '')}</span> : <>{c.kind === 'number' ? (c.min !== null ? `${sig(c.min, 3)} to ${sig(c.max, 3)}` : 'number') : `text, ${c.unique} values`}{c.missing > 0 && `, ${c.missing} missing`}</>}</span></div>)}
           </div>
-          <p className="text-[12px] text-mute mt-2 max-w-[85ch]">Leave out row numbers, identifiers and anything measured after the result (it would leak the answer). Text columns become categories. Rows with a missing value in a chosen column are dropped.</p>
+          <p className="text-[12px] text-mute mt-2 max-w-[85ch]">Identifiers, row numbers, dates, constant and mostly empty columns are left out automatically, even if ticked. Also leave out anything measured after the result (it would leak the answer). Text columns become categories, rare values are pooled, and gaps in inputs are filled; only rows without the predicted value are dropped.</p>
         </Section>
 
         <Section title="3. Train">

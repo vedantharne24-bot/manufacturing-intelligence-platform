@@ -192,3 +192,55 @@ def test_new_process_in_estimator(client, admin, ref):
     for m in (ra, t, p):
         client.delete(f"/api/training/models/{m.json()['id']}", headers=admin)
     assert "slotting" not in {p["id"] for p in client.get("/api/processes", headers=admin).json()}
+
+
+def messy_data(n=1500, seed=4):
+    """Like a real export: an ID per sample, timestamps, a constant column, a mostly empty one, many operators, gaps."""
+    r = np.random.RandomState(seed)
+    t = r.uniform(1, 12, n); p = r.choice([1000, 2000, 3000, 4000], n); gas = r.choice(["O2", "N2"], n)
+    df = pd.DataFrame({
+        "sample_id": [f"S-{r.randint(1e6, 1e7)}-{i}" for i in range(n)],
+        "row": np.arange(n),
+        "measured_at": pd.date_range("2025-01-01", periods=n, freq="37min").astype(str),
+        "plant": "Pune",
+        "operator": [f"op{k}" for k in r.randint(0, 150, n)],
+        "thickness_mm": t, "power_w": p, "gas": gas,
+        "humidity_pct": np.where(r.rand(n) < .8, np.nan, r.uniform(30, 70, n)),
+        "speed": p / (t * 55) * np.where(gas == "O2", 1.25, 1.0) * r.normal(1, .04, n),
+    })
+    df.loc[r.choice(n, 60, replace=False), "thickness_mm"] = np.nan     # gaps in an input
+    df.loc[r.choice(n, 40, replace=False), "gas"] = np.nan
+    df.loc[r.choice(n, 25, replace=False), "speed"] = np.nan            # rows without the answer
+    return df
+
+
+def test_adapts_to_whatever_columns_are_given(client, admin):
+    df = messy_data()
+    prof = {c["name"]: c for c in custom.profile(df)["columns"]}
+    for c in ("sample_id", "row", "measured_at", "plant", "humidity_pct"):
+        assert prof[c]["role"] == "ignore" and prof[c]["reason"], c
+    for c in ("operator", "thickness_mm", "power_w", "gas"):
+        assert prof[c]["role"] == "feature" and not prof[c]["reason"], c
+
+    f = {"file": ("messy.csv", df.to_csv(index=False).encode(), "text/csv")}
+    everything = [c for c in df.columns if c != "speed"]                  # the user ticks every column
+    r = client.post("/api/training/train", files=f, data={"config": json.dumps({"new_process": "Messy cutting", "target": "speed", "features": everything})}, headers=admin)
+    assert r.status_code == 201, r.text
+    c = r.json()
+    assert set(c["features"].values()) == {"operator", "thickness_mm", "power_w", "gas"}
+    note = c["note"]
+    for c_ in ("sample_id", "row", "measured_at", "plant", "humidity_pct"):
+        assert f"'{c_}'" in note
+    assert "pooled" in note and "filled" in note
+    assert c["n_rows"] == len(df) - 25 and c["metrics"]["test"]["r2"] > .8   # only rows without the answer were dropped
+    # a prediction with an operator the model never saw still works
+    feats = {"operator": "someone new", "thickness_mm": 5, "power_w": 3000, "gas": "N2"}
+    p = client.post(f"/api/models/{c['id']}/predict", json={"features": feats}, headers=admin).json()
+    assert p["prediction"] > 0 and not p["in_domain"]
+    # an identifier can still serve as the group column
+    r = client.post("/api/training/train", files=f, data={"config": json.dumps({"new_process": "Messy cutting", "target": "speed", "features": everything, "group": "sample_id"})}, headers=admin)
+    assert r.status_code == 201 and r.json()["split_method"].startswith("Grouped")
+    only_bad = client.post("/api/training/train", files=f, data={"config": json.dumps({"new_process": "X", "target": "speed", "features": ["sample_id", "plant"]})}, headers=admin)
+    assert only_bad.status_code == 422 and "None of the chosen columns" in only_bad.text
+    for m in client.get("/api/training/models", headers=admin).json():
+        client.delete(f"/api/training/models/{m['id']}", headers=admin)
