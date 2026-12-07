@@ -159,6 +159,11 @@ class SettingsIn(BaseModel):
     organisation: str | None = None
 
 
+class ModelKind(BaseModel):
+    kind: Literal["time", "power", "energy", "other"]
+    unit: str = Field("", max_length=30)
+
+
 class TrainConfig(BaseModel):
     process: str = Field("", max_length=60)               # an existing process id, or empty for a new process
     new_process: str = Field("", max_length=120)

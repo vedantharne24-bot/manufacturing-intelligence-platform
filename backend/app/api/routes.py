@@ -316,6 +316,21 @@ def training_models(_=Depends(viewer), db: Session = Depends(get_db)):
             for t in db.scalars(select(TrainedModel).order_by(TrainedModel.created_at.desc()))]
 
 
+@api.patch("/training/models/{id_}")
+def training_relabel(id_: str, b: S.ModelKind, u: User = Depends(engineer), db: Session = Depends(get_db)):
+    """Change what a trained model's output measures (time, power, energy or other) and its unit, without retraining."""
+    t = db.get(TrainedModel, id_)
+    if not t: raise HTTPException(404, "Model not found.")
+    if u.role != "admin" and t.created_by != u.id:
+        raise HTTPException(403, "Only the person who trained this model, or an administrator, can change it.")
+    f = None if b.kind == "other" else factor(b.kind, b.unit)
+    if b.kind != "other" and f is None:
+        raise HTTPException(422, {"errors": {"unit": f"Choose a {b.kind} unit: {', '.join(UNITS[b.kind])}."}})
+    t.card = {**t.card, "kind": "quality" if b.kind == "other" else b.kind, "to_base": f, "unit": b.unit.strip() or t.card["unit"]}
+    db.commit()
+    return {"id": t.id, "kind": t.card["kind"], "unit": t.card["unit"], "to_base": f}
+
+
 @api.delete("/training/models/{id_}", status_code=204)
 def training_delete(id_: str, u: User = Depends(engineer), db: Session = Depends(get_db)):
     t = db.get(TrainedModel, id_)

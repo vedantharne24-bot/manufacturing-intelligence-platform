@@ -63,7 +63,10 @@ def _build(pid, cards, classes):
 
     def compute(inputs, mat, mc):
         if not tm:
-            raise ProcessInputError({"process": f"{name} has no model that predicts processing time. On Train a Model, upload its data and mark the predicted column as processing time."})
+            have = "; ".join(f"{c['target_label']} ({ {'quality': 'something else'}.get(c.get('kind'), c.get('kind'))})" for c in cards)
+            raise ProcessInputError({"process": f"{name} has no model marked as processing time, so its time and cost cannot be estimated. Its models: {have}. "
+                                     "On Train a Model, either change what one of them measures to 'Processing time per part' (if it predicts a time), "
+                                     "or train its time column, such as cycle time, and mark it as processing time."})
         r = ProcessResult(steps=[], shaft_power_kw=0.0, material_kg=0.0, part_kg=0.0, drive_efficiency=mc["efficiency"] or .8)
         p = predict(tm, inputs, r, "Time")
         sec = p["prediction"] * tm["to_base"]
@@ -127,7 +130,7 @@ def data_processes(db=None) -> dict[str, ProcessDef]:
             classes = tuple(sorted(set(s.scalars(select(Material.material_class)))))
     else:
         classes = tuple(sorted(set(db.scalars(select(Material.material_class)))))
-    key = (tuple(sorted((c["id"], c["version"]) for c in cards)), classes)
+    key = (tuple(sorted((c["id"], c["version"], c.get("kind"), c.get("to_base")) for c in cards)), classes)    # a relabelled model rebuilds the process
     if key not in _cache:
         by = {}
         for c in cards:

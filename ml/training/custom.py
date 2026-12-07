@@ -18,7 +18,8 @@ import joblib
 import numpy as np
 import pandas as pd
 import sklearn
-from sklearn.compose import ColumnTransformer
+from sklearn.base import BaseEstimator, OneToOneFeatureMixin, TransformerMixin
+from sklearn.compose import ColumnTransformer, TransformedTargetRegressor
 from sklearn.dummy import DummyRegressor
 from sklearn.impute import SimpleImputer
 from sklearn.ensemble import ExtraTreesRegressor, GradientBoostingRegressor, HistGradientBoostingRegressor, RandomForestRegressor
@@ -36,15 +37,18 @@ MIN_ROWS = 20
 MAX_LEVELS = 60            # a text column with more distinct values is an identifier, not a category
 BUDGET_S = 30              # tuning stops once this much time has gone
 FORMATS = ".csv .tsv .txt .xlsx .xlsm .json .pdf .docx"
+TIME_HEADER = re.compile(r"\((s|sec|min|h|hr)\)\s*$|\b(cycle|machining|processing|process|lead|run)[ _]?time\b|\btime[ _](per\b|s\b|min\b)|\bduration\b|_s$", re.I)
 LABELS = {"linear": "Linear Regression", "ridge": "Ridge Regression", "random_forest": "Random Forest", "extra_trees": "Extra Trees",
-          "gradient_boosting": "Gradient Boosting", "hist_gradient_boosting": "Histogram Gradient Boosting"}
-SCALED = {"linear", "ridge"}
+          "gradient_boosting": "Gradient Boosting", "hist_gradient_boosting": "Histogram Gradient Boosting",
+          "power_law": "Power-law regression (log-log ridge)"}
+SCALED = {"linear", "ridge", "power_law"}
 GRID = {"ridge": [{"alpha": .1}, {"alpha": 10.0}],
+        "power_law": [{"alpha": .03}, {"alpha": 3.0}],
         "random_forest": [{"n_estimators": 200, "min_samples_leaf": 3}, {"n_estimators": 200, "max_depth": 8, "max_features": .7}],
         "extra_trees": [{"n_estimators": 200, "min_samples_leaf": 3}, {"n_estimators": 200, "max_depth": 10, "max_features": .7}],
         "gradient_boosting": [{"n_estimators": 300, "learning_rate": .05, "max_depth": 3, "subsample": .8}, {"n_estimators": 150, "max_depth": 2}],
         "hist_gradient_boosting": [{"learning_rate": .05, "max_iter": 400}, {"max_depth": 4, "min_samples_leaf": 10}]}
-DEFAULTS = {"linear": {}, "ridge": {"alpha": 1.0}, "random_forest": {"n_estimators": 150}, "extra_trees": {"n_estimators": 150},
+DEFAULTS = {"linear": {}, "ridge": {"alpha": 1.0}, "power_law": {"alpha": .3}, "random_forest": {"n_estimators": 150}, "extra_trees": {"n_estimators": 150},
             "gradient_boosting": {}, "hist_gradient_boosting": {}}
 
 
@@ -270,7 +274,9 @@ def profile(df: pd.DataFrame) -> dict:
                      "min": float(s.min()) if num and s.notna().any() else None, "max": float(s.max()) if num and s.notna().any() else None,
                      "sample": [None if pd.isna(v) else (float(v) if num else str(v)) for v in s.head(3)], "role": role, "reason": why})
     numeric = [c for c in cols if c["kind"] == "number" and c["role"] != "ignore" and c["unique"] > 2]
-    target = numeric[-1]["name"] if numeric else None
+    # Prefer a time column: a time model is what lets a new process be estimated. Otherwise the last numeric column.
+    timed = [c for c in numeric if TIME_HEADER.search(c["name"])]
+    target = (timed[0] if timed else numeric[-1])["name"] if numeric else None
     for c in cols:
         if c["name"] == target:
             c["role"] = "target"
@@ -283,6 +289,7 @@ def profile(df: pd.DataFrame) -> dict:
 def _estimator(name, p):
     if name == "linear": return LinearRegression()
     if name == "ridge": return Ridge(**p)
+    if name == "power_law": return TransformedTargetRegressor(Ridge(**p), func=np.log, inverse_func=_exp, check_inverse=False)
     if name == "random_forest": return RandomForestRegressor(random_state=SEED, n_jobs=2, **p)
     if name == "extra_trees": return ExtraTreesRegressor(random_state=SEED, n_jobs=2, **p)
     if name == "gradient_boosting": return GradientBoostingRegressor(random_state=SEED, **p)
@@ -290,10 +297,30 @@ def _estimator(name, p):
     raise KeyError(name)
 
 
+class LogInputs(OneToOneFeatureMixin, TransformerMixin, BaseEstimator):
+    """Logarithm of each numeric input, shifted where a column reaches zero or below (learned on the training rows)."""
+
+    def fit(self, X, y=None):
+        X = np.asarray(X, float)
+        lo, hi = np.nanmin(X, axis=0), np.nanmax(X, axis=0)
+        self.shift_ = np.where(lo > 0, 0.0, -lo + np.maximum(.01 * (hi - lo), 1e-6))
+        self.n_features_in_ = X.shape[1]
+        return self
+
+    def transform(self, X):
+        return np.log(np.clip(np.asarray(X, float) + self.shift_, 1e-12, None))
+
+
+def _exp(z):
+    return np.exp(np.clip(z, -50, 50))
+
+
 def _pipeline(num, cat, name, p):
     # Missing numbers are filled with the training median, inside the pipeline so each fold learns its own;
     # rare text values are pooled into one "infrequent" level so many-valued categories stay usable.
-    numeric = Pipeline([("fill", SimpleImputer(strategy="median", keep_empty_features=True)), ("scale", StandardScaler() if name in SCALED else "passthrough")])
+    # The power-law candidate fits log(target) on log(inputs): the shape of Kienzle force and Taylor tool-life relations.
+    steps = [("fill", SimpleImputer(strategy="median", keep_empty_features=True))] + ([("log", LogInputs())] if name == "power_law" else [])
+    numeric = Pipeline(steps + [("scale", StandardScaler() if name in SCALED else "passthrough")])
     text = OneHotEncoder(handle_unknown="infrequent_if_exist", max_categories=MAX_LEVELS, sparse_output=False)
     pre = ColumnTransformer([("num", numeric, list(num)), ("cat", text, list(cat))], verbose_feature_names_out=False)
     return Pipeline([("pre", pre), ("model", _estimator(name, p))])
@@ -385,7 +412,7 @@ def train(df: pd.DataFrame, *, model_id: str, process: str, process_name: str, t
 
     n = len(tr)
     gb = "gradient_boosting" if n < 5000 else "hist_gradient_boosting"
-    cands = (["linear"] if n < 120 else []) + ["ridge", "random_forest", "extra_trees", gb]
+    cands = (["linear"] if n < 120 else []) + ["ridge", "random_forest", "extra_trees", gb] + (["power_law"] if num and y.min() > 0 else [])
     screen = {c: cv_rmse(c, DEFAULTS[c]) for c in cands}
     best = {c: DEFAULTS[c] for c in cands}
     tuned = []
@@ -447,7 +474,7 @@ def train(df: pd.DataFrame, *, model_id: str, process: str, process_name: str, t
         "ranges": {c: {"min": float(X[c].iloc[devi].min()), "max": float(X[c].iloc[devi].max()), "median": float(X[c].iloc[devi].median())} for c in num},
         "levels": {c: sorted(X[c].iloc[devi].astype(str).value_counts().index[:200]) for c in cat},
         "planning": None, "materials": [], "material_scope": "",
-        "preprocessing": {"numeric": "StandardScaler" if win in SCALED else "passthrough", "categorical": "OneHotEncoder(handle_unknown=ignore)" if cat else "none"},
+        "preprocessing": {"numeric": ("log, then StandardScaler; target modelled as log" if win == "power_law" else "StandardScaler" if win in SCALED else "passthrough") + (", median fill for gaps" if gaps else ""), "categorical": "OneHotEncoder(handle_unknown=ignore)" if cat else "none"},
         "n_rows": len(d), "n_dropped_missing": raw_n - len(d), "n_duplicates": dup, "n_train": len(tr), "n_validation": len(va), "n_test": len(te),
         "n_groups": int(g.nunique()) if gk else None,
         "split_method": f"Grouped shuffle split by '{group}'" if gk else "Random shuffle split (no group column)",

@@ -244,3 +244,27 @@ def test_adapts_to_whatever_columns_are_given(client, admin):
     assert only_bad.status_code == 422 and "None of the chosen columns" in only_bad.text
     for m in client.get("/api/training/models", headers=admin).json():
         client.delete(f"/api/training/models/{m['id']}", headers=admin)
+
+
+def test_forgot_to_mark_time_then_relabel(client, admin, viewer, ref):
+    csv = slotting_csv()
+    assert custom.profile(pd.read_csv(io.BytesIO(csv)))["suggested_target"] == "Machining time (s)"   # the time column is suggested first
+    f = {"file": ("slotting.csv", csv, "text/csv")}
+    r = client.post("/api/training/train", files=f, data={"config": json.dumps({"new_process": "Broaching test", "target": "Machining time (s)", "features": SLOT_X, "group": "Batch"})}, headers=admin)
+    assert r.status_code == 201 and r.json()["kind"] == "quality"                      # trained, but left as "something else"
+    mid = r.json()["id"]
+    p = next(p for p in client.get("/api/processes", headers=admin).json() if p["id"] == "broaching_test")
+    job = {"process": "broaching_test", "material_id": ref["materials"][0]["id"], "machine_id": ref["machines"][0]["id"],
+           "inputs": {x["key"]: x["default"] for x in p["fields"] if x["default"] is not None}}
+    e = client.post("/api/estimate", json=job, headers=admin)
+    assert e.status_code == 422 and "Machining time (s) (something else)" in e.text and "change what one of them measures" in e.text
+    assert client.patch(f"/api/training/models/{mid}", json={"kind": "time", "unit": "s"}, headers=viewer).status_code == 403
+    assert client.patch(f"/api/training/models/{mid}", json={"kind": "time", "unit": "kg"}, headers=admin).status_code == 422
+    r = client.patch(f"/api/training/models/{mid}", json={"kind": "time", "unit": "s"}, headers=admin)
+    assert r.status_code == 200 and r.json()["kind"] == "time" and r.json()["to_base"] == 1
+    e = client.post("/api/estimate", json=job, headers=admin)
+    assert e.status_code == 200 and e.json()["process_seconds"] > 0                    # estimable straight away, no retraining
+    assert client.get("/api/training/models", headers=admin).json()[0]["kind"] == "time"
+    client.patch(f"/api/training/models/{mid}", json={"kind": "other", "unit": "s"}, headers=admin)
+    assert client.post("/api/estimate", json=job, headers=admin).status_code == 422     # and back again
+    client.delete(f"/api/training/models/{mid}", headers=admin)

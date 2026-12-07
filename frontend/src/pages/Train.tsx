@@ -122,11 +122,23 @@ export default function Train() {
 
       <Section title="Models trained from uploads">
         <Load q={mine}>{() => !mine.data!.length ? <p className="text-mute">None yet.</p> : <Scroll><table className="tbl"><thead><tr><th>Process</th><th>Predicts</th><th>Measures</th><th>Algorithm</th><th>Test R²</th><th>Status</th><th>Rows</th><th>File</th><th>Trained</th><th /></tr></thead>
-          <tbody>{mine.data!.map(m => <tr key={m.id}><td>{m.process_name}</td><td><Link to={`/app/models/${m.id}`}>{m.target_label}</Link>{m.unit && <span className="text-mute"> ({m.unit})</span>}</td><td>{m.kind === 'time' ? 'Time' : m.kind === 'power' ? 'Power' : m.kind === 'energy' ? 'Energy' : 'Other'}</td><td>{m.algorithm}</td><td className="num">{n(m.test_r2, 3)}</td><td><ModelStatus s={m.status} /></td><td className="num">{n(m.n_rows, 0)}</td><td className="max-w-[180px] truncate">{m.source_name}</td><td>{when(m.created_at)}{m.created_by_name && <span className="text-mute"> by {m.created_by_name}</span>}</td>
+          <tbody>{mine.data!.map(m => <tr key={m.id}><td>{m.process_name}</td><td><Link to={`/app/models/${m.id}`}>{m.target_label}</Link>{m.unit && <span className="text-mute"> ({m.unit})</span>}</td><td>{(user?.role === 'admin' || m.created_by === user?.id) ? <Measures m={m} done={mine.reload} /> : m.kind === 'time' ? 'Processing time' : m.kind === 'power' ? 'Power' : m.kind === 'energy' ? 'Energy' : 'Something else'}</td><td>{m.algorithm}</td><td className="num">{n(m.test_r2, 3)}</td><td><ModelStatus s={m.status} /></td><td className="num">{n(m.n_rows, 0)}</td><td className="max-w-[180px] truncate">{m.source_name}</td><td>{when(m.created_at)}{m.created_by_name && <span className="text-mute"> by {m.created_by_name}</span>}</td>
             <td>{(user?.role === 'admin' || m.created_by === user?.id) && <button className="btn btn-sm" aria-label={`Delete ${m.target_label}`} disabled={removing.busy} onClick={() => setDel(m)}><Trash2 size={14} /></button>}</td></tr>)}</tbody></table></Scroll>}</Load>
         <p className="text-[12px] text-mute mt-2"><Tag tone="mute">Note</Tag> For a new process, its processing-time model drives the Time & Cost Estimator. For the built-in processes, estimates still come from the engineering equations and uploaded models are shown alongside them.</p>
       </Section>
       {del && <Confirm title="Delete model" text={`Delete the model for ${del.target_label} (${del.process_name})? It cannot be recovered; you can train it again from the file.`} action="Delete" onNo={() => setDel(null)} onYes={() => { const m = del; setDel(null); removing.run(async () => { await api.del(`/training/models/${m.id}`); mine.reload(); if (result?.id === m.id) setResult(null) }, 'Model deleted.') }} />}
     </Page>
   )
+}
+
+/** What a trained model's output measures, changeable without retraining: a time model is what lets a new process be estimated. */
+function Measures({ m, done }: { m: Dict; done: () => void }) {
+  const kind: Kind = m.kind === 'time' || m.kind === 'power' || m.kind === 'energy' ? m.kind : 'other'
+  const act = useAction()
+  const save = (k: Kind, u: string) => act.run(async () => { await api.patch(`/training/models/${m.id}`, { kind: k, unit: u }); done() }, k === 'time' ? 'Marked as processing time: the process can now be estimated.' : 'Updated.')
+  const pick = (k: Kind) => save(k, k === 'other' ? m.unit : UNITS[k].includes(m.unit) ? m.unit : guess(m.target_label + ` (${m.unit})`).kind === k ? m.unit : UNITS[k][k === 'power' ? 1 : 0])
+  return <div className="flex gap-1 items-center">
+    <select aria-label={`What ${m.target_label} measures`} className="inp !h-8 !py-0 text-[12px] w-auto" disabled={act.busy} value={kind} onChange={e => pick(e.target.value as Kind)}>{KINDS.map(k => <option key={k.value} value={k.value}>{k.value === 'other' ? 'Something else' : k.label}</option>)}</select>
+    {kind !== 'other' && <select aria-label={`Unit of ${m.target_label}`} className="inp !h-8 !py-0 text-[12px] w-auto" disabled={act.busy} value={UNITS[kind].includes(m.unit) ? m.unit : ''} onChange={e => save(kind, e.target.value)}>{!UNITS[kind].includes(m.unit) && <option value="" disabled>unit?</option>}{UNITS[kind].map(u => <option key={u} value={u}>{u}</option>)}</select>}
+  </div>
 }

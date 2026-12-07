@@ -22,7 +22,7 @@ Process: full-width slot milling with a flat end mill on a vertical machining ce
 7. For **Machining time (s)**, "This column measures" is set to *Processing time per part*, unit s, automatically. Train it: Slotting then appears in the **Time & Cost Estimator** dropdown as "Slotting (from uploaded data)".
 8. Optionally train **Spindle power (kW)** for the same process (choose *Slotting* from the process list) as *Power while processing*. The estimator then uses it for electricity instead of the machine's load factor.
 
-Expected test R² with those settings: machining time about 0.91, spindle power about 0.86, surface roughness about 0.94, energy per slot about 0.93.
+Expected test R² with those settings: machining time about 0.95, spindle power about 0.87, surface roughness about 0.97, energy per slot about 0.93.
 
 ## Columns
 
