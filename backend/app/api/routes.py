@@ -11,6 +11,7 @@ from ..database.seed import app_settings
 from ..database.session import get_db
 from ..models.tables import CadFile, Estimate, Machine, Material, Order, Setting, TrainedModel, User
 from ..optimization.optimizer import optimize
+from ..processes.data_driven import UNITS, all_processes, factor, get_process, process_name
 from ..processes.registry import PROCESSES
 from ..reports import builders as rep
 from ..schemas import api as S
@@ -110,7 +111,7 @@ def patch_user(id_: int, b: S.UserPatch, me_: User = Depends(admin), db: Session
 def facts():
     """Counts shown on the start page; nothing user-specific."""
     cards = ml_service.list_cards()
-    return {"processes": len(PROCESSES), "models": len(cards), "datasets": len({c["dataset"] for c in cards}), "records": sum({c["dataset"]: max(x["n_rows"] for x in cards if x["dataset"] == c["dataset"]) for c in cards}.values()), "weak": sum(c["status"] == "weak" for c in cards)}
+    return {"processes": len(all_processes()), "models": len(cards), "datasets": len({c["dataset"] for c in cards}), "records": sum({c["dataset"]: max(x["n_rows"] for x in cards if x["dataset"] == c["dataset"]) for c in cards}.values()), "weak": sum(c["status"] == "weak" for c in cards)}
 
 
 # ---------------------------------------------------------------- settings
@@ -128,14 +129,14 @@ def put_settings(b: S.SettingsIn, _=Depends(admin), db: Session = Depends(get_db
 
 # ---------------------------------------------------------------- reference data
 @api.get("/processes")
-def processes(_=Depends(viewer)):
+def processes(_=Depends(viewer), db: Session = Depends(get_db)):
     cards = ml_service.list_cards()
     log = ml_service.catalog()["search_log"]
     out = []
-    for p in PROCESSES.values():
+    for p in all_processes(db).values():
         mine = [c for c in cards if c["process"] == p.id]
         out.append({**p.schema(), "models": [{"id": c["id"], "target": c["target_label"], "status": c["status"], "test_r2": c["metrics"]["test"]["r2"], "planning": bool(c["planning"]), "algorithm": c["algorithm_label"]} for c in mine],
-                    "model_status": "trained" if mine else "insufficient_data", "search_note": log.get(p.id)})
+                    "model_status": "trained" if mine else "insufficient_data", "search_note": log.get(p.id), "data_driven": p.id not in PROCESSES})
     return out
 
 
@@ -164,7 +165,7 @@ def _crud(path, model, schema, label, check=None):
 
 
 def _check_machine(b):
-    if b.process not in PROCESSES:
+    if not get_process(b.process):
         raise HTTPException(422, {"errors": {"process": "Unknown process."}})
 
 
@@ -283,20 +284,24 @@ async def training_train(file: UploadFile = File(...), config: str = Form(...), 
     except Exception as e:
         raise HTTPException(422, f"The training settings are not valid: {e}")
     name, data = await _read_upload(file)
-    if cfg.process in PROCESSES:
-        pid, pname = cfg.process, PROCESSES[cfg.process].name
+    if cfg.kind != "other" and factor(cfg.kind, cfg.unit) is None:
+        raise HTTPException(422, {"errors": {"unit": f"Choose a {cfg.kind} unit: {', '.join(UNITS[cfg.kind])}."}})
+    known = get_process(cfg.process, db) if cfg.process else None
+    if known:
+        pid, pname = known.id, known.name
     else:
         pname = (cfg.new_process or "").strip()
         if not pname:
             raise HTTPException(422, {"errors": {"new_process": "Name the new process, or choose an existing one."}})
         pid = custom.key_of(pname)[:40]
-        if pid in PROCESSES:
-            pname = PROCESSES[pid].name
+        if known := get_process(pid, db):
+            pname = known.name
     df, _ = await run_in_threadpool(custom.read_table, name, data)
     mid = "u_" + custom.key_of(f"{pid}_{cfg.target_label or cfg.target}")[:52] + "_" + secrets.token_hex(2)
     c, blob, table = await run_in_threadpool(lambda: custom.train(
         df, model_id=mid, process=pid, process_name=pname, target=cfg.target, features=cfg.features, group=cfg.group or None,
-        target_label=cfg.target_label.strip(), unit=cfg.unit.strip(), source_name=name, description=cfg.description.strip(), trained_by=u.name))
+        target_label=cfg.target_label.strip(), unit=cfg.unit.strip(), source_name=name, description=cfg.description.strip(), trained_by=u.name,
+        kind=cfg.kind, to_base=factor(cfg.kind, cfg.unit)))
     db.add(TrainedModel(id=mid, process=pid, process_name=pname, source_name=name, card=c, bundle=blob, table=table, created_by=u.id))
     db.commit()
     return c
@@ -306,7 +311,7 @@ async def training_train(file: UploadFile = File(...), config: str = Form(...), 
 def training_models(_=Depends(viewer), db: Session = Depends(get_db)):
     names = {x.id: x.name for x in db.scalars(select(User))}
     return [{"id": t.id, "process": t.process, "process_name": t.process_name, "source_name": t.source_name, "created_at": t.created_at, "created_by": t.created_by,
-             "created_by_name": names.get(t.created_by), "target_label": t.card["target_label"], "unit": t.card["unit"], "status": t.card["status"],
+             "created_by_name": names.get(t.created_by), "target_label": t.card["target_label"], "unit": t.card["unit"], "kind": t.card.get("kind"), "status": t.card["status"],
              "algorithm": t.card["algorithm_label"], "test_r2": t.card["metrics"]["test"]["r2"], "n_rows": t.card["n_rows"]}
             for t in db.scalars(select(TrainedModel).order_by(TrainedModel.created_at.desc()))]
 
@@ -351,7 +356,7 @@ def _event(o, u, text): o.history = [*(o.history or []), {"at": datetime.now(tim
 
 
 def _refs(db, o):
-    if o.process not in PROCESSES: raise HTTPException(422, {"errors": {"process": "Unknown process."}})
+    if not get_process(o.process, db): raise HTTPException(422, {"errors": {"process": "Unknown process."}})
     if o.machine_id and need(db, Machine, o.machine_id).process != o.process: raise HTTPException(422, {"errors": {"machine_id": "The machine does not run this process."}})
     if o.material_id: need(db, Material, o.material_id)
 
@@ -392,7 +397,7 @@ def analytics(_=Depends(viewer), db: Session = Depends(get_db)):
     best = lambda o, k: getattr(o, "act_" + k) if getattr(o, "act_" + k) is not None else (getattr(o, "est_" + k) or 0)
     by = {}
     for o in os:
-        d = by.setdefault(o.process, {"process": o.process, "name": PROCESSES[o.process].name, "orders": 0, "quantity": 0, "cost": 0.0, "time_s": 0.0, "kwh": 0.0})
+        d = by.setdefault(o.process, {"process": o.process, "name": process_name(o.process, db), "orders": 0, "quantity": 0, "cost": 0.0, "time_s": 0.0, "kwh": 0.0})
         d["orders"] += 1; d["quantity"] += o.quantity; d["cost"] += best(o, "cost"); d["time_s"] += best(o, "time_s"); d["kwh"] += best(o, "kwh")
     months = {}
     for o in os:

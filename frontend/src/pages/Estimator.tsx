@@ -7,7 +7,7 @@ import JobForm, { Job, localErrors, newJob } from '../components/JobForm'
 import Result, { ChangeLine } from '../components/Result'
 import { Input, Load, Loader, Modal, Notice, Page, Select, Tag, useAction } from '../components/ui'
 import { api, ApiError, Dict, ProcessInfo, useFetch } from '../lib/api'
-import ProcessAnim from '../process/ProcessAnim'
+import ProcessAnim, { ANIMATED } from '../process/ProcessAnim'
 
 export default function Estimator() {
   const { can } = useAuth()
@@ -68,8 +68,8 @@ export default function Estimator() {
       <Load q={{ ...q, data: ready || null }}>{() => !job || !p ? (msg ? <Notice tone="bad">{msg}</Notice> : <Loader />) : (
         <div className="grid xl:grid-cols-[minmax(380px,460px)_1fr] gap-9 items-start">
           <div className="min-w-0">
-            <Select label="Process" value={job.process} onChange={e => setSp({ process: e.target.value })} options={pq.data!.map(x => ({ value: x.id, label: x.name }))} />
-            <div className="graph border rounded my-4"><ProcessAnim id={p.id} className="w-full" /></div>
+            <Select label="Process" value={job.process} onChange={e => setSp({ process: e.target.value })} options={pq.data!.map(x => ({ value: x.id, label: x.data_driven ? `${x.name} (from uploaded data)` : x.name }))} />
+            {ANIMATED.includes(p.id) ? <div className="graph border rounded my-4"><ProcessAnim id={p.id} className="w-full" /></div> : <div className="my-4"><Tag tone="cyan">Data-driven process</Tag> <Link className="text-[13px]" to="/app/train">Add or retrain its models</Link></div>}
             <p className="text-mute text-[13px] mb-5">{p.summary} {p.model_status === 'insufficient_data' && <Tag tone="amber" title={p.search_note ?? ''}>Insufficient data for a model</Tag>}</p>
             <JobForm p={p} job={job} set={setJob} errors={{ ...srv, ...local }} materials={mq.data!} machines={cq.data!} currency={sq.data!.currency} settings={sq.data!} />
           </div>

@@ -9,7 +9,8 @@ export const COST0 = { material_price: null, scrap_recovery_price: null, operato
 
 const rank = (p: ProcessInfo, m: any) => p.material_classes.indexOf(m.material_class)
 export const fitMaterials = (p: ProcessInfo, ms: any[]) => ms.filter(m => rank(p, m) >= 0).sort((a, b) => rank(p, a) - rank(p, b) || a.id - b.id)
-export const fitMachines = (p: ProcessInfo, ms: any[]) => ms.filter(m => m.process === p.id).sort((a, b) => a.id - b.id)
+/** A data-driven process may run on any machine: its own machines first, then the rest. */
+export const fitMachines = (p: ProcessInfo, ms: any[]) => ms.filter(m => m.process === p.id || p.data_driven).sort((a, b) => +(b.process === p.id) - +(a.process === p.id) || a.id - b.id)
 export const newJob = (p: ProcessInfo, mats: any[], macs: any[]): Job => ({ process: p.id, material_id: fitMaterials(p, mats)[0]?.id ?? 0, machine_id: fitMachines(p, macs)[0]?.id ?? 0, inputs: defaultsOf(p), job: { ...JOB0 }, energy: { ...ENERGY0 }, cost: { ...COST0 } })
 export function localErrors(p: ProcessInfo, j: Job): Dict<string> {
   const e: Dict<string> = {}

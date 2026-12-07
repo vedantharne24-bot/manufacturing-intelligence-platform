@@ -115,7 +115,8 @@ def predict(model_id: str, features: dict, explain: bool = False) -> dict:
         if row[f] not in lv:
             ood.append({"feature": f, "label": c["features"][f], "value": row[f], "allowed": lv})
     h = c["interval"]["half_width"]
-    out = {"model_id": model_id, "prediction": y, "unit": c["unit"], "target": c["target_label"], "low": y - h, "high": y + h, "interval_level": c["interval"]["level"],
+    low = max(y - h, 0.0) if c.get("kind") in ("time", "power", "energy") and y >= 0 else y - h     # durations, power and energy cannot be negative
+    out = {"model_id": model_id, "prediction": y, "unit": c["unit"], "target": c["target_label"], "low": low, "high": y + h, "interval_level": c["interval"]["level"],
            "in_domain": not ood, "out_of_domain": ood, "status": c["status"], "algorithm": c["algorithm_label"], "test_r2": c["metrics"]["test"]["r2"], "version": c["version"], "note": c["note"]}
     if explain:
         v, feats, base, method = shap_values(b["pipeline"], b["background"], X, c["numeric"], c["categorical"])
@@ -128,10 +129,15 @@ def planning_predictions(process: str, inputs: dict, derived: dict, material_cla
     """Predictions for every registered model whose inputs are known at quoting time."""
     out = []
     for c in list_cards():
-        if c["process"] != process or not c.get("planning"):
+        plan = c.get("planning")
+        if not plan and c.get("custom") and c["process"] == process:
+            from ..processes.registry import PROCESSES
+            if process not in PROCESSES:          # a data-driven process: its form fields are the model's own features
+                plan = {f: f for f in c["features"]}
+        if c["process"] != process or not plan:
             continue
         feats = {}
-        for f, src in c["planning"].items():
+        for f, src in plan.items():
             if isinstance(src, (list, tuple)):
                 v = inputs.get(src[0])
                 feats[f] = None if v is None else v * src[1]

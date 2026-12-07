@@ -4,7 +4,7 @@ import re
 from sqlalchemy import select
 from ..models.tables import Estimate
 from ..schemas.api import EstimateIn
-from ..processes.registry import PROCESSES
+from ..processes.data_driven import all_processes, process_name
 from . import ml_service
 from .estimating import compare_machines, quantity_curve, sensitivity
 
@@ -79,7 +79,7 @@ def answer(db, question: str, estimate_id: int | None) -> dict:
         text = [f"{ok[0]['machine']} is the most economical feasible machine at {cur} {_num(ok[0]['per_component'])} per component." + (f" The next is {ok[1]['machine']} at {cur} {_num(ok[1]['per_component'])}." if len(ok) > 1 else " No other registered machine can run these parameters.")] if ok else ["No registered machine can run these parameters within its limits."]
         return {"intent": intent, "text": text, "sources": src + ["All registered machines for this process, recalculated"], "suggestions": EXAMPLES[:4], "tables": [_table("Machines", ["Machine", f"{cur} per component", "s per component", "kWh", "Feasible"], [[x["machine"], _num(x["per_component"]) if "per_component" in x else "-", _num(x["per_component_s"], 1) if "per_component_s" in x else "-", _num(x["kwh"], 3) if "kwh" in x else "-", "yes" if x["feasible"] else x["issues"][0]] for x in rows])]}
     # compare
-    named = [x for x in ests if PROCESSES[x.process].name.lower() in question.lower()] if ests else []
+    named = [x for x in ests if x.result["process_name"].lower() in question.lower()] if ests else []
     pick = []
     for x in named:
         if x.process not in [k.process for k in pick]:
@@ -97,15 +97,15 @@ def answer(db, question: str, estimate_id: int | None) -> dict:
 
 def _model(est, intent, question):
     cards = ml_service.list_cards()
-    proc = next((p.id for p in PROCESSES.values() if p.name.lower() in question.lower()), est.process if est else None)
+    proc = next((p.id for p in all_processes().values() if p.name.lower() in question.lower()), est.process if est else None)
     mine = [c for c in cards if c["process"] == proc]
     if not mine:
         if proc:
-            return {"intent": intent, "text": [f"{PROCESSES[proc].name} has no trained model: no suitable open dataset was found, so its estimates are engineering calculations only.", ml_service.catalog()["search_log"].get(proc, "")], "tables": [], "sources": ["Dataset search log"], "suggestions": EXAMPLES}
+            return {"intent": intent, "text": [f"{process_name(proc)} has no trained model: no suitable open dataset was found, so its estimates are engineering calculations only.", ml_service.catalog()["search_log"].get(proc, "")], "tables": [], "sources": ["Dataset search log"], "suggestions": EXAMPLES}
         return {"intent": intent, "text": ["Name a process or save an estimate so I know which model to explain."], "tables": [], "sources": [], "suggestions": EXAMPLES}
     c = max(mine, key=lambda c: (bool(c["planning"]), c["metrics"]["test"]["r2"]))
     m = c["metrics"]["test"]
-    text = [f"The {c['target_label'].lower()} model for {PROCESSES[c['process']].name} is a {c['algorithm_label']} trained on {c['n_train']} records of '{c['dataset_name']}'.",
+    text = [f"The {c['target_label'].lower()} model for {c.get('process_name') or process_name(c['process'])} is a {c['algorithm_label']} trained on {c['n_train']} records of '{c['dataset_name']}'.",
             f"On {c['n_test']} unseen test records: R2 {m['r2']:.3f}, MAE {m['mae']:.4g} {c['unit']}, RMSE {m['rmse']:.4g} {c['unit']}. Predicting the mean would give RMSE {c['metrics']['baseline_test']['rmse']:.4g}."]
     tabs, src = [], [f"Model {c['id']} v{c['version']}"]
     if intent == "shap":

@@ -115,3 +115,64 @@ def test_existing_process_and_bad_settings(client, admin):
     procs = client.get("/api/processes", headers=admin).json()
     assert r.json()["id"] in [m["id"] for m in next(p for p in procs if p["id"] == "welding")["models"]]
     client.delete(f"/api/training/models/{r.json()['id']}", headers=admin)
+
+
+def slotting_csv():
+    import importlib.util
+    from pathlib import Path
+    f = Path(__file__).resolve().parents[2] / "data" / "samples" / "slotting" / "make_slotting_dataset.py"
+    spec = importlib.util.spec_from_file_location("slotting_gen", f)
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    return m.make().to_csv(index=False).encode()
+
+
+SLOT_X = ["Machine", "Material", "Coolant", "Tool diameter (mm)", "Flutes", "Slot length (mm)", "Slot depth (mm)", "Cutting speed (m/min)", "Feed per tooth (mm)", "Tool wear VB (mm)"]
+
+
+def test_new_process_in_estimator(client, admin, ref):
+    f = {"file": ("slotting.csv", slotting_csv(), "text/csv")}
+    base = {"features": SLOT_X, "group": "Batch"}
+    train = lambda **c: client.post("/api/training/train", files=f, data={"config": json.dumps({**base, **c})}, headers=admin)
+
+    # without a time model the process is listed but cannot be estimated
+    ra = train(new_process="Slotting", target="Surface roughness Ra (um)", target_label="Surface roughness Ra", unit="um")
+    assert ra.status_code == 201, ra.text
+    assert train(new_process="Slotting", target="Machining time (s)", kind="time", unit="parsec").status_code == 422
+    procs = {p["id"]: p for p in client.get("/api/processes", headers=admin).json()}
+    assert procs["slotting"]["data_driven"] and not procs["welding"]["data_driven"]
+    mat, mac = ref["materials"][0], ref["machines"][0]
+    keys = {x["key"]: x for x in procs["slotting"]["fields"]}
+    inputs = {k: x["default"] for k, x in keys.items() if x["default"] is not None}
+    job = {"process": "slotting", "material_id": mat["id"], "machine_id": mac["id"], "inputs": inputs}
+    r = client.post("/api/estimate", json=job, headers=admin)
+    assert r.status_code == 422 and "processing time" in r.text
+
+    # choosing the now-existing process by id, with a time model in minutes and a power model
+    t = train(process="slotting", target="Machining time (s)", target_label="Machining time", unit="min", kind="time")
+    assert t.status_code == 201 and t.json()["kind"] == "time" and t.json()["to_base"] == 60
+    p = train(process="slotting", target="Spindle power (kW)", target_label="Spindle power", unit="kW", kind="power")
+    assert p.status_code == 201 and p.json()["process_name"] == "Slotting"
+    r = client.post("/api/estimate", json=job, headers=admin)
+    assert r.status_code == 200, r.text
+    e = r.json()
+    assert e["process_name"] == "Slotting" and e["feasible"]
+    pred = client.post(f"/api/models/{t.json()['id']}/predict", json={"features": {k: inputs[k] for k in t.json()["features"]}}, headers=admin).json()["prediction"]
+    assert abs(e["process_seconds"] - pred * 60) < 1e-6               # minutes were treated as minutes
+    pw = next(m for m in e["metrics"] if m["label"] == "Power while processing")["value"]
+    assert abs(e["energy"]["active_power_kw"] - pw) < 1e-6
+    assert e["cost"]["total"] > 0 and e["time"]["batch_completion_s"] > e["process_seconds"]
+    assert {m.get("model_id") for m in e["ml"]} >= {ra.json()["id"], t.json()["id"]} and all("error" not in m for m in e["ml"])
+    for path in ("/api/estimate/curve", "/api/estimate/sensitivity", "/api/estimate/machines"):
+        assert client.post(path, json=job, headers=admin).status_code == 200, path
+    same = [m for m in ref["machines"] if m["process"] == mac["process"]]          # compared with machines of the chosen kind
+    assert len(client.post("/api/estimate/machines", json=job, headers=admin).json()) == len(same)
+    assert client.post("/api/estimates", json={**job, "name": "slot test"}, headers=admin).status_code == 201
+    assert client.post("/api/assistant", json={"question": "Explain the slotting model"}, headers=admin).status_code == 200
+    assert client.post("/api/optimize", json={"estimate": job}, headers=admin).status_code == 422
+    assert client.post("/api/machines", json={**{k: v for k, v in mac.items() if k not in ("id", "is_template")}, "name": "Slotter 1", "process": "slotting"}, headers=admin).status_code == 201
+    assert [m["machine"] for m in client.post("/api/estimate/machines", json=job, headers=admin).json()] == ["Slotter 1"]   # once it has its own machine
+    bad = client.post("/api/estimate", json={**job, "inputs": {**inputs, "stock_mass_kg": inputs["part_mass_kg"] / 2}}, headers=admin).json()
+    assert not bad["feasible"]
+    for m in (ra, t, p):
+        client.delete(f"/api/training/models/{m.json()['id']}", headers=admin)
+    assert "slotting" not in {p["id"] for p in client.get("/api/processes", headers=admin).json()}

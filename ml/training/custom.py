@@ -277,7 +277,8 @@ def _metrics(y, p):
 
 
 def train(df: pd.DataFrame, *, model_id: str, process: str, process_name: str, target: str, features: list[str], group: str | None,
-          target_label: str, unit: str, source_name: str, description: str = "", trained_by: str = "") -> tuple[dict, bytes, bytes]:
+          target_label: str, unit: str, source_name: str, description: str = "", trained_by: str = "",
+          kind: str = "other", to_base: float | None = None) -> tuple[dict, bytes, bytes]:
     """Returns (model card, joblib bundle bytes, gzipped modelling table)."""
     t0 = time.time()
     cols = set(df.columns)
@@ -392,12 +393,12 @@ def train(df: pd.DataFrame, *, model_id: str, process: str, process_name: str, t
     q1, q3 = y.quantile(.25), y.quantile(.75)
     sample = np.random.RandomState(SEED).permutation(len(te))[:600]
     card = {
-        "id": model_id, "process": process, "process_name": process_name, "target": tk, "target_label": target_label or target, "unit": unit, "kind": "quality",
+        "id": model_id, "process": process, "process_name": process_name, "target": tk, "target_label": target_label or target, "unit": unit, "kind": kind if kind in ("time", "power", "energy") else "quality", "to_base": to_base,
         "note": " ".join([description, *notes]).strip(), "custom": True, "trained_by": trained_by, "source_file": source_name,
         "status": status, "version": now.strftime("%Y%m%d.%H%M%S"), "trained_at": now.isoformat(), "algorithm": win, "algorithm_label": LABELS[win], "hyperparameters": best[win],
         "dataset": model_id, "dataset_name": f"Uploaded file: {source_name}", "dataset_url": "", "license": "Supplied by the user",
         "limitations": ["Trained only on the uploaded file; its quality, units and coverage were not independently checked.",
-                        "Not used in cost or time estimates: it is available for prediction and exploration only.", *notes],
+                        "For a new process, a processing-time model drives its time and cost estimates; for an existing process, the engineering equations stay in charge.", *notes],
         "features": {**num, **cat}, "numeric": list(num), "categorical": list(cat),
         "ranges": {c: {"min": float(X[c].iloc[devi].min()), "max": float(X[c].iloc[devi].max()), "median": float(X[c].iloc[devi].median())} for c in num},
         "levels": {c: sorted(X[c].iloc[devi].astype(str).unique()) for c in cat},

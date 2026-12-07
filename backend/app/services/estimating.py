@@ -6,7 +6,7 @@ from ..database.seed import app_settings
 from ..energy.engine import EnergyConfig, compute_energy
 from ..models.tables import Machine, Material
 from ..processes.base import ProcessInputError
-from ..processes.registry import PROCESSES
+from ..processes.data_driven import get_process, is_data_driven
 from ..schemas.api import EstimateIn
 from .ml_service import planning_predictions
 from .timing import JobTiming, compute_time
@@ -21,7 +21,7 @@ def machine_dict(m: Machine):
 
 
 def resolve(db: Session, req: EstimateIn):
-    p = PROCESSES.get(req.process)
+    p = get_process(req.process, db)
     if not p:
         raise ProcessInputError({"process": f"Unsupported process '{req.process}'."})
     mat, mc = db.get(Material, req.material_id), db.get(Machine, req.machine_id)
@@ -31,7 +31,7 @@ def resolve(db: Session, req: EstimateIn):
         raise ProcessInputError({"material_id": f"{mat.name} ({mat.material_class}) cannot be used for {p.name}."})
     if not mc:
         raise ProcessInputError({"machine_id": "Machine not found."})
-    if mc.process != p.id:
+    if mc.process != p.id and not is_data_driven(p.id):     # a data-driven process may run on any registered machine
         raise ProcessInputError({"machine_id": f"{mc.name} is not compatible with {p.name}."})
     return p, material_dict(mat), machine_dict(mc), app_settings(db)
 
@@ -75,7 +75,8 @@ def run_estimate(db: Session, req: EstimateIn) -> dict:
         "material_kg": r.material_kg, "part_kg": r.part_kg, "tool_life_parts": r.tool_life_parts,
         "time": ev["time"], "energy": ev["energy"], "cost": ev["cost"], "ml": planning_predictions(p.id, inputs, r.derived, mat["class"]),
         "assumptions": r.assumptions + ["Rates, prices and machine data are configured values, not market quotes.", "Results are engineering estimates and have not been validated on a production line."],
-        "sources": {"time": "engineering calculation", "cost": "engineering calculation from configured rates", "energy": "measured input" if ev["energy"]["is_measured"] else "engineering estimate"},
+        "data_driven": is_data_driven(p.id),
+        "sources": {"time": "model trained on uploaded data" if is_data_driven(p.id) else "engineering calculation", "cost": "engineering calculation from configured rates", "energy": "measured input" if ev["energy"]["is_measured"] else "engineering estimate"},
         "job": req.job.model_dump(), "references": list(p.references),
     }
 
@@ -121,7 +122,12 @@ def sensitivity(db, req: EstimateIn, step=.1):
 def compare_machines(db, req: EstimateIn):
     from sqlalchemy import select
     out = []
-    for m in db.scalars(select(Machine).where(Machine.process == req.process)):
+    kind = req.process
+    if is_data_driven(req.process) and not db.scalar(select(Machine.id).where(Machine.process == req.process).limit(1)):
+        chosen = db.get(Machine, req.machine_id)          # no machine registered for it yet: compare machines of the chosen kind
+        kind = chosen.process if chosen else req.process
+    q = select(Machine).where(Machine.process == kind)
+    for m in db.scalars(q):
         try:
             e = run_estimate(db, req.model_copy(update={"machine_id": m.id}))
             out.append({"machine_id": m.id, "machine": m.name, "status": m.status, "feasible": e["feasible"], "per_component": e["cost"]["per_component"], "total": e["cost"]["total"],

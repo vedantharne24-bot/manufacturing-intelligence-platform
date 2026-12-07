@@ -168,3 +168,4 @@ class TrainConfig(BaseModel):
     features: list[str] = Field(min_length=1, max_length=200)
     group: str = Field("", max_length=300)
     description: str = Field("", max_length=600)
+    kind: Literal["time", "power", "energy", "other"] = "other"   # what the target measures; time models drive estimates of new processes
