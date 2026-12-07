@@ -14,8 +14,24 @@ class ModelUnavailable(RuntimeError):
     pass
 
 
+def _db():
+    from ..database.session import SessionLocal
+    return SessionLocal()
+
+
+def trained_cards() -> list[dict]:
+    """Cards of models trained in the app from uploaded files (kept in the database)."""
+    from sqlalchemy import select
+    from ..models.tables import TrainedModel
+    try:
+        with _db() as db:
+            return [c for (c,) in db.execute(select(TrainedModel.card).order_by(TrainedModel.created_at))]
+    except Exception:              # table not migrated yet: the built-in models still work
+        return []
+
+
 def list_cards() -> list[dict]:
-    return [card(p.stem) for p in sorted(MODELS.glob("*.json"))]
+    return [card(p.stem) for p in sorted(MODELS.glob("*.json"))] + trained_cards()
 
 
 def _read(path, mtime):
@@ -30,7 +46,12 @@ def card(model_id: str) -> dict:
         raise ModelUnavailable("Unknown model.")
     p = MODELS / f"{model_id}.json"
     if not p.exists():
-        raise ModelUnavailable(f"No trained model named '{model_id}'.")
+        from ..models.tables import TrainedModel
+        with _db() as db:
+            t = db.get(TrainedModel, model_id)
+            if not t:
+                raise ModelUnavailable(f"No trained model named '{model_id}'.")
+            return t.card
     return _read(p, p.stat().st_mtime)
 
 
@@ -39,8 +60,22 @@ def _load(path, mtime):
     return joblib.load(path)
 
 
+@lru_cache(16)
+def _load_db(model_id, version):
+    import io
+    from ..models.tables import TrainedModel
+    with _db() as db:
+        t = db.get(TrainedModel, model_id)
+        if not t:
+            raise ModelUnavailable(f"No trained model named '{model_id}'.")
+        return joblib.load(io.BytesIO(t.bundle))
+
+
 def bundle(model_id):
     p = MODELS / f"{model_id}.joblib"
+    if not p.exists() and not (MODELS / f"{model_id}.json").exists():
+        with _lock:
+            return _load_db(model_id, card(model_id)["version"])
     if not p.exists():
         raise ModelUnavailable(f"The model file for '{model_id}' is missing. Run: python -m ml.training.train {model_id}")
     with _lock:

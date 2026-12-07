@@ -154,6 +154,8 @@ pyjwt==2.15.1
     # via
     #   -c backend/requirements.lock
     #   -r var/slim.txt
+pypdf==7.2.0
+    # via -r backend/requirements.txt
 python-dateutil==4.0.0
     # via
     #   -c backend/requirements.lock

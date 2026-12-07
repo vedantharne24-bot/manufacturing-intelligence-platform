@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion'
 import { createContext, lazy, ReactNode, Suspense, useCallback, useContext, useEffect, useState } from 'react'
 import { Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { Boxes, BrainCircuit, Calculator, ClipboardList, Database, Factory, FileText, GitCompareArrows, LayoutDashboard, LogOut, Menu, MessageSquareText, Moon, Settings2, SlidersHorizontal, Sun, X, Zap } from 'lucide-react'
+import { Boxes, BrainCircuit, Calculator, ClipboardList, Database, Factory, FileText, GitCompareArrows, LayoutDashboard, LogOut, Menu, MessageSquareText, Moon, Settings2, SlidersHorizontal, Sun, Upload, X, Zap } from 'lucide-react'
 import { api, getToken, setToken } from './lib/api'
 import { cx, Loader, ToastHost } from './components/ui'
 
@@ -10,7 +10,7 @@ const Login = lazy(() => import('./pages/Login'))
 const P = {
   Overview: lazy(() => import('./pages/Overview')), Processes: lazy(() => import('./pages/Processes')), Estimator: lazy(() => import('./pages/Estimator')), Comparison: lazy(() => import('./pages/Comparison')), Models: lazy(() => import('./pages/Models')),
   Energy: lazy(() => import('./pages/Energy')), Optimization: lazy(() => import('./pages/Optimization')), Production: lazy(() => import('./pages/Production')), Resources: lazy(() => import('./pages/Resources')),
-  Datasets: lazy(() => import('./pages/Datasets')), Assistant: lazy(() => import('./pages/Assistant')), Reports: lazy(() => import('./pages/Reports')), Settings: lazy(() => import('./pages/Settings')),
+  Datasets: lazy(() => import('./pages/Datasets')), Assistant: lazy(() => import('./pages/Assistant')), Reports: lazy(() => import('./pages/Reports')), Settings: lazy(() => import('./pages/Settings')), Train: lazy(() => import('./pages/Train')),
 }
 
 export interface User { id: number; name: string; email: string; role: 'viewer' | 'engineer' | 'admin' }
@@ -26,7 +26,7 @@ export function useTheme() {
 
 const NAV: { group: string; items: { to: string; label: string; icon: any }[] }[] = [
   { group: 'Plan', items: [{ to: 'overview', label: 'Overview', icon: LayoutDashboard }, { to: 'processes', label: 'Manufacturing Processes', icon: Factory }, { to: 'estimator', label: 'Time & Cost Estimator', icon: Calculator }, { to: 'comparison', label: 'Process Comparison', icon: GitCompareArrows }] },
-  { group: 'Understand', items: [{ to: 'models', label: 'Model Intelligence', icon: BrainCircuit }, { to: 'energy', label: 'Energy Intelligence', icon: Zap }, { to: 'optimization', label: 'Optimization', icon: SlidersHorizontal }, { to: 'datasets', label: 'Dataset Explorer', icon: Database }, { to: 'assistant', label: 'AI Assistant', icon: MessageSquareText }] },
+  { group: 'Understand', items: [{ to: 'models', label: 'Model Intelligence', icon: BrainCircuit }, { to: 'train', label: 'Train a Model', icon: Upload }, { to: 'energy', label: 'Energy Intelligence', icon: Zap }, { to: 'optimization', label: 'Optimization', icon: SlidersHorizontal }, { to: 'datasets', label: 'Dataset Explorer', icon: Database }, { to: 'assistant', label: 'AI Assistant', icon: MessageSquareText }] },
   { group: 'Run', items: [{ to: 'production', label: 'Production Management', icon: ClipboardList }, { to: 'resources', label: 'Materials & Machines', icon: Boxes }, { to: 'reports', label: 'Reports', icon: FileText }, { to: 'settings', label: 'Settings', icon: Settings2 }] },
 ]
 
@@ -91,7 +91,7 @@ export default function App() {
           <Route path="/" element={<Landing />} /><Route path="/login" element={<Login />} />
           <Route path="/app" element={<Private><Shell /></Private>}>
             <Route index element={<Navigate to="overview" replace />} />
-            <Route path="overview" element={<P.Overview />} /><Route path="processes" element={<P.Processes />} /><Route path="estimator" element={<P.Estimator />} /><Route path="comparison" element={<P.Comparison />} /><Route path="models" element={<P.Models />} /><Route path="models/:id" element={<P.Models />} />
+            <Route path="overview" element={<P.Overview />} /><Route path="processes" element={<P.Processes />} /><Route path="estimator" element={<P.Estimator />} /><Route path="comparison" element={<P.Comparison />} /><Route path="models" element={<P.Models />} /><Route path="models/:id" element={<P.Models />} /><Route path="train" element={<P.Train />} />
             <Route path="energy" element={<P.Energy />} /><Route path="optimization" element={<P.Optimization />} /><Route path="production" element={<P.Production />} /><Route path="resources" element={<P.Resources />} /><Route path="datasets" element={<P.Datasets />} /><Route path="assistant" element={<P.Assistant />} /><Route path="reports" element={<P.Reports />} /><Route path="settings" element={<P.Settings />} /><Route path="*" element={<NotFound />} />
           </Route><Route path="*" element={<NotFound />} />
         </Routes>

@@ -99,7 +99,7 @@ export function checkField(f: FieldDef, v: any): string | null {
   return null
 }
 export const STATUS: Dict<{ label: string; tone: 'ok' | 'amber' | 'bad' | 'cyan'; text: string }> = {
-  validated_holdout: { label: 'Validated on holdout', tone: 'ok', text: 'Good score on an unseen, group-separated test set of at least 30 records. This is not industrial validation.' },
+  validated_holdout: { label: 'Validated on holdout', tone: 'ok', text: 'Good score on an unseen test set of at least 30 records, kept apart by group where the data has groups. This is not industrial validation.' },
   moderate: { label: 'Moderate', tone: 'amber', text: 'Useful signal with clear errors. Use as a secondary indication only.' },
   small_sample: { label: 'Small test set', tone: 'amber', text: 'Scores well, but on fewer than 30 test records, so the score is uncertain.' },
   weak: { label: 'Weak', tone: 'bad', text: 'Little or no predictive skill on unseen data. Do not use for decisions.' },

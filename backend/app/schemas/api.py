@@ -157,3 +157,14 @@ class SettingsIn(BaseModel):
     consumable_prices: dict[str, float] | None = None
     project_name: str | None = None
     organisation: str | None = None
+
+
+class TrainConfig(BaseModel):
+    process: str = Field("", max_length=60)               # an existing process id, or empty for a new process
+    new_process: str = Field("", max_length=120)
+    target: str = Field(min_length=1, max_length=300)
+    target_label: str = Field("", max_length=120)
+    unit: str = Field("", max_length=30)
+    features: list[str] = Field(min_length=1, max_length=200)
+    group: str = Field("", max_length=300)
+    description: str = Field("", max_length=600)

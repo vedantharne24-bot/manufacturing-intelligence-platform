@@ -115,3 +115,17 @@ class CadFile(Base):
     mesh: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True, deferred=True)   # kept in the database: hosts wipe local disks on redeploy
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class TrainedModel(Base):
+    """A model trained in the app from an uploaded file. Kept in the database: hosts wipe local disks on redeploy."""
+    __tablename__ = "trained_models"
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    process: Mapped[str] = mapped_column(String(60), index=True)
+    process_name: Mapped[str] = mapped_column(String(120))
+    source_name: Mapped[str] = mapped_column(String(200))
+    card: Mapped[dict] = mapped_column(JSON)
+    bundle: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    table: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True, deferred=True)   # gzipped CSV of the modelling table
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

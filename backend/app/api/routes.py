@@ -1,6 +1,6 @@
 import secrets
 from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -9,7 +9,7 @@ from ..core import security as sec
 from ..core.config import settings
 from ..database.seed import app_settings
 from ..database.session import get_db
-from ..models.tables import CadFile, Estimate, Machine, Material, Order, Setting, User
+from ..models.tables import CadFile, Estimate, Machine, Material, Order, Setting, TrainedModel, User
 from ..optimization.optimizer import optimize
 from ..processes.registry import PROCESSES
 from ..reports import builders as rep
@@ -241,11 +241,83 @@ def dataset_table(model_id: str, offset: int = 0, limit: int = 50, _=Depends(vie
     from ml.paths import PROCESSED
     ml_service.card(model_id)
     f = PROCESSED / f"{model_id}.csv"
-    if not f.exists():
-        raise HTTPException(404, "Processed table not found.")
-    d = pd.read_csv(f)
+    if f.exists():
+        d = pd.read_csv(f)
+    else:
+        import gzip, io
+        with ml_service._db() as db:
+            t = db.get(TrainedModel, model_id)
+            if not t or not t.table:
+                raise HTTPException(404, "Processed table not found.")
+            d = pd.read_csv(io.BytesIO(gzip.decompress(t.table)))
     page = d.iloc[max(offset, 0): max(offset, 0) + min(max(limit, 1), 200)]
     return {"total": len(d), "columns": list(d.columns), "rows": page.astype(object).where(page.notna(), None).values.tolist()}
+
+
+# ---------------------------------------------------------------- models trained from uploaded files
+async def _read_upload(file: UploadFile):
+    limit = settings.max_upload_mb * 1024 * 1024
+    data = await file.read(limit + 1)
+    if len(data) > limit: raise HTTPException(413, f"File is larger than {settings.max_upload_mb} MB.")
+    if not data: raise HTTPException(422, "The file is empty.")
+    return (file.filename or "data.csv").replace("\\", "/").split("/")[-1][:180], data
+
+
+@api.post("/training/inspect")
+async def training_inspect(file: UploadFile = File(...), _=Depends(engineer)):
+    """Reads the table in an uploaded file and describes its columns. Nothing is stored."""
+    from fastapi.concurrency import run_in_threadpool
+    from ml.training import custom
+    name, data = await _read_upload(file)
+    df, notes = await run_in_threadpool(custom.read_table, name, data)
+    return {"file": name, "notes": notes, **custom.profile(df)}
+
+
+@api.post("/training/train", status_code=201)
+async def training_train(file: UploadFile = File(...), config: str = Form(...), u: User = Depends(engineer), db: Session = Depends(get_db)):
+    """Trains, evaluates and registers a model from the uploaded file and the chosen columns."""
+    from fastapi.concurrency import run_in_threadpool
+    from ml.training import custom
+    try:
+        cfg = S.TrainConfig.model_validate_json(config)
+    except Exception as e:
+        raise HTTPException(422, f"The training settings are not valid: {e}")
+    name, data = await _read_upload(file)
+    if cfg.process in PROCESSES:
+        pid, pname = cfg.process, PROCESSES[cfg.process].name
+    else:
+        pname = (cfg.new_process or "").strip()
+        if not pname:
+            raise HTTPException(422, {"errors": {"new_process": "Name the new process, or choose an existing one."}})
+        pid = custom.key_of(pname)[:40]
+        if pid in PROCESSES:
+            pname = PROCESSES[pid].name
+    df, _ = await run_in_threadpool(custom.read_table, name, data)
+    mid = "u_" + custom.key_of(f"{pid}_{cfg.target_label or cfg.target}")[:52] + "_" + secrets.token_hex(2)
+    c, blob, table = await run_in_threadpool(lambda: custom.train(
+        df, model_id=mid, process=pid, process_name=pname, target=cfg.target, features=cfg.features, group=cfg.group or None,
+        target_label=cfg.target_label.strip(), unit=cfg.unit.strip(), source_name=name, description=cfg.description.strip(), trained_by=u.name))
+    db.add(TrainedModel(id=mid, process=pid, process_name=pname, source_name=name, card=c, bundle=blob, table=table, created_by=u.id))
+    db.commit()
+    return c
+
+
+@api.get("/training/models")
+def training_models(_=Depends(viewer), db: Session = Depends(get_db)):
+    names = {x.id: x.name for x in db.scalars(select(User))}
+    return [{"id": t.id, "process": t.process, "process_name": t.process_name, "source_name": t.source_name, "created_at": t.created_at, "created_by": t.created_by,
+             "created_by_name": names.get(t.created_by), "target_label": t.card["target_label"], "unit": t.card["unit"], "status": t.card["status"],
+             "algorithm": t.card["algorithm_label"], "test_r2": t.card["metrics"]["test"]["r2"], "n_rows": t.card["n_rows"]}
+            for t in db.scalars(select(TrainedModel).order_by(TrainedModel.created_at.desc()))]
+
+
+@api.delete("/training/models/{id_}", status_code=204)
+def training_delete(id_: str, u: User = Depends(engineer), db: Session = Depends(get_db)):
+    t = db.get(TrainedModel, id_)
+    if not t: raise HTTPException(404, "Model not found.")
+    if u.role != "admin" and t.created_by != u.id:
+        raise HTTPException(403, "Only the person who trained this model, or an administrator, can delete it.")
+    db.delete(t); db.commit()
 
 
 # ---------------------------------------------------------------- orders
