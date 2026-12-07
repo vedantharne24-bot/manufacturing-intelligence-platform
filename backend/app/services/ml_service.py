@@ -55,9 +55,17 @@ def card(model_id: str) -> dict:
     return _read(p, p.stat().st_mtime)
 
 
+def _single_thread(b):
+    """Predictions are one row at a time: worker threads would cost far more than they save."""
+    m = b["pipeline"].named_steps.get("model")
+    if m is not None and getattr(m, "n_jobs", None) not in (None, 1):
+        m.set_params(n_jobs=1)
+    return b
+
+
 @lru_cache(32)
 def _load(path, mtime):
-    return joblib.load(path)
+    return _single_thread(joblib.load(path))
 
 
 @lru_cache(16)
@@ -68,14 +76,14 @@ def _load_db(model_id, version):
         t = db.get(TrainedModel, model_id)
         if not t:
             raise ModelUnavailable(f"No trained model named '{model_id}'.")
-        return joblib.load(io.BytesIO(t.bundle))
+        return _single_thread(joblib.load(io.BytesIO(t.bundle)))
 
 
-def bundle(model_id):
+def bundle(model_id, version=None):
     p = MODELS / f"{model_id}.joblib"
     if not p.exists() and not (MODELS / f"{model_id}.json").exists():
         with _lock:
-            return _load_db(model_id, card(model_id)["version"])
+            return _load_db(model_id, version or card(model_id)["version"])
     if not p.exists():
         raise ModelUnavailable(f"The model file for '{model_id}' is missing. Run: python -m ml.training.train {model_id}")
     with _lock:
@@ -89,9 +97,7 @@ def catalog() -> dict:
     return _read(p, p.stat().st_mtime)
 
 
-def predict(model_id: str, features: dict, explain: bool = False) -> dict:
-    c = card(model_id)
-    b = bundle(model_id)
+def _row(c, b, features):
     missing = [f for f in b["features"] if features.get(f) in (None, "")]
     if missing:
         raise ValueError("Missing features: " + ", ".join(missing))
@@ -104,21 +110,40 @@ def predict(model_id: str, features: dict, explain: bool = False) -> dict:
                 raise ValueError(f"{f} must be a number.")
         else:
             row[f] = str(features[f])
-    X = pd.DataFrame([row])
-    y = float(b["pipeline"].predict(X)[0])
-    ood = []
-    for f, r in c["ranges"].items():
-        span = r["max"] - r["min"]
-        if row[f] < r["min"] - .02 * span - 1e-9 or row[f] > r["max"] + .02 * span + 1e-9:
-            ood.append({"feature": f, "label": c["features"][f], "value": row[f], "min": r["min"], "max": r["max"]})
-    for f, lv in c["levels"].items():
-        if row[f] not in lv:
-            ood.append({"feature": f, "label": c["features"][f], "value": row[f], "allowed": lv})
-    h = c["interval"]["half_width"]
-    low = max(y - h, 0.0) if c.get("kind") in ("time", "power", "energy") and y >= 0 else y - h     # durations, power and energy cannot be negative
-    out = {"model_id": model_id, "prediction": y, "unit": c["unit"], "target": c["target_label"], "low": low, "high": y + h, "interval_level": c["interval"]["level"],
-           "in_domain": not ood, "out_of_domain": ood, "status": c["status"], "algorithm": c["algorithm_label"], "test_r2": c["metrics"]["test"]["r2"], "version": c["version"], "note": c["note"]}
+    return row
+
+
+def predict_many(model_id: str, rows: list[dict], c: dict | None = None) -> list[dict]:
+    """Predictions for many inputs in one call (the optimiser's population). No SHAP."""
+    c = c or card(model_id)
+    b = bundle(model_id, c["version"])
+    rows = [_row(c, b, r) for r in rows]
+    ys = b["pipeline"].predict(pd.DataFrame(rows, columns=b["features"])) if rows else []
+    h, nonneg = c["interval"]["half_width"], c.get("kind") in ("time", "power", "energy")
+    out = []
+    for row, y in zip(rows, ys):
+        y = float(y)
+        ood = []
+        for f, r in c["ranges"].items():
+            span = r["max"] - r["min"]
+            if row[f] < r["min"] - .02 * span - 1e-9 or row[f] > r["max"] + .02 * span + 1e-9:
+                ood.append({"feature": f, "label": c["features"][f], "value": row[f], "min": r["min"], "max": r["max"]})
+        for f, lv in c["levels"].items():
+            if row[f] not in lv:
+                ood.append({"feature": f, "label": c["features"][f], "value": row[f], "allowed": lv})
+        low = max(y - h, 0.0) if nonneg and y >= 0 else y - h     # durations, power and energy cannot be negative
+        out.append({"model_id": model_id, "prediction": y, "unit": c["unit"], "target": c["target_label"], "low": low, "high": y + h, "interval_level": c["interval"]["level"],
+                    "in_domain": not ood, "out_of_domain": ood, "status": c["status"], "algorithm": c["algorithm_label"], "test_r2": c["metrics"]["test"]["r2"], "version": c["version"], "note": c["note"]})
+    return out
+
+
+def predict(model_id: str, features: dict, explain: bool = False, c: dict | None = None) -> dict:
+    c = c or card(model_id)
+    out = predict_many(model_id, [features], c)[0]
     if explain:
+        b = bundle(model_id, c["version"])
+        row = _row(c, b, features)
+        X = pd.DataFrame([row], columns=b["features"])
         v, feats, base, method = shap_values(b["pipeline"], b["background"], X, c["numeric"], c["categorical"])
         out["shap"] = {"base": base, "method": method, "contributions": sorted(
             ({"feature": f, "label": c["features"][f], "value": row[f], "shap": float(s)} for f, s in zip(feats, v[0])), key=lambda d: -abs(d["shap"]))}

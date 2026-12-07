@@ -14,6 +14,7 @@ UNITS = {"time": TIME_UNITS, "power": POWER_UNITS, "energy": ENERGY_UNITS}
 PART = (Field("part_mass_kg", "Finished part mass", "kg", .1, 0, None, group="Part", help="Net mass of one component; used for material cost and reports."),
         Field("stock_mass_kg", "Material input per part", "kg", None, 0, None, group="Part", optional=True, help="Gross material bought per component. Empty: same as the part mass."))
 _cache: dict = {}
+_memo: dict = {}           # (model id, version, inputs) -> prediction; filled in batches by prefetch
 
 
 def factor(kind: str, unit: str) -> float | None:
@@ -34,7 +35,9 @@ def _fields(cards):
                 continue
             seen.add(k)
             r = c["ranges"][k]
-            out.append(Field(k, c["features"][k], "", float(f"{r['median']:.5g}"), 0 if r["min"] >= 0 else None, None, group="Process",
+            whole = k in c.get("integer_features", [])
+            out.append(Field(k, c["features"][k], "", round(r["median"]) if whole else float(f"{r['median']:.5g}"), 0 if r["min"] >= 0 else None, None,
+                             type="integer" if whole else "number", group="Process", optimizable=True, soft_range=(r["min"], r["max"]),
                              help=f"Trained on {r['min']:.4g} to {r['max']:.4g}. Outside that range the prediction is an extrapolation."))
         for k in c["categorical"]:
             if k in seen:
@@ -49,8 +52,11 @@ def _build(pid, cards, classes):
     name = cards[0]["process_name"]
     tm, pm, em = _role(cards, "time"), _role(cards, "power"), _role(cards, "energy")
 
+    def key(c, inputs):
+        return c["id"], c["version"], tuple((k, inputs.get(k)) for k in c["features"])
+
     def predict(c, inputs, r, what):
-        p = ml_service.predict(c["id"], {k: inputs.get(k) for k in c["features"]})
+        p = _memo.get(key(c, inputs)) or ml_service.predict(c["id"], {k: inputs.get(k) for k in c["features"]}, c=c)   # card passed in: no database round trip
         if not p["in_domain"]:
             r.warn(f"{what} model: outside its training data for " + ", ".join(o["label"] for o in p["out_of_domain"]) + ". The prediction is an extrapolation.")
         return p
@@ -88,11 +94,24 @@ def _build(pid, cards, classes):
                           "Tool wear and consumables are not modelled for data-driven processes; add fixed tooling under Rates and prices if needed."]
         return r
 
+    def prefetch(many):
+        """Predict a whole optimiser generation in one call per model; compute() then reads the results."""
+        if len(_memo) > 50000:
+            _memo.clear()
+        for c in (x for x in (tm, pm, em) if x):
+            todo = {key(c, i): {k: i.get(k) for k in c["features"]} for i in many}
+            todo = {k: v for k, v in todo.items() if k not in _memo}
+            if todo:
+                try:
+                    _memo.update(zip(todo, ml_service.predict_many(c["id"], list(todo.values()), c)))
+                except ValueError:          # a bad input set: compute() reports it for that set alone
+                    pass
+
     summary = (f"Data-driven process from uploaded data. Time per part: {tm['target_label']} model ({tm['algorithm_label']}, test R² {tm['metrics']['test']['r2']:.2f})." if tm
                else "Data-driven process from uploaded data. No processing-time model yet, so it cannot be estimated.")
     return ProcessDef(pid, name, "Data-driven (uploaded data)", summary, _fields(cards), compute, classes,
-                      optimize_note="Data-driven processes are not optimised: the model could be pushed outside the data it was trained on.",
-                      references=tuple(sorted({f"Uploaded file: {c['source_file']}" for c in cards})))
+                      optimize_note="Searches the uploaded models, staying inside the range each input was trained on. Tick only settings you can change on the machine; leave part dimensions fixed.",
+                      references=tuple(sorted({f"Uploaded file: {c['source_file']}" for c in cards})), prefetch=prefetch)
 
 
 def data_processes(db=None) -> dict[str, ProcessDef]:

@@ -82,7 +82,7 @@ export const pct = (v: number | null | undefined, d = 1) => v === null || v === 
 export const when = (s: string) => new Date(s.endsWith('Z') || s.includes('+') ? s : s + 'Z').toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' })
 
 // ---------- domain types
-export interface FieldDef { key: string; label: string; unit: string; default: any; min: number | null; max: number | null; type: 'number' | 'integer' | 'select' | 'boolean'; options: { value: string; label: string }[]; group: string; help: string; optional: boolean; optimizable: boolean; exclusive_min: boolean }
+export interface FieldDef { key: string; label: string; unit: string; default: any; min: number | null; max: number | null; type: 'number' | 'integer' | 'select' | 'boolean'; options: { value: string; label: string }[]; group: string; help: string; optional: boolean; optimizable: boolean; exclusive_min: boolean; soft_range?: [number, number] | null }
 export interface ProcessInfo { id: string; name: string; family: string; summary: string; fields: FieldDef[]; material_classes: string[]; references: string[]; optimize_note: string; model_status: string; search_note: string | null; data_driven?: boolean; models: { id: string; target: string; status: string; test_r2: number; planning: boolean; algorithm: string }[] }
 export const defaultsOf = (p: ProcessInfo): Dict => Object.fromEntries(p.fields.map(f => [f.key, f.default ?? (f.optional ? null : '')]))
 

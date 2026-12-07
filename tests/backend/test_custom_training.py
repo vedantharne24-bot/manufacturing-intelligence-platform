@@ -129,6 +129,10 @@ def slotting_csv():
 SLOT_X = ["Machine", "Material", "Coolant", "Tool diameter (mm)", "Flutes", "Slot length (mm)", "Slot depth (mm)", "Cutting speed (m/min)", "Feed per tooth (mm)", "Tool wear VB (mm)"]
 
 
+def procs_now(client, h):
+    return {p["id"]: p for p in client.get("/api/processes", headers=h).json()}
+
+
 def test_new_process_in_estimator(client, admin, ref):
     f = {"file": ("slotting.csv", slotting_csv(), "text/csv")}
     base = {"features": SLOT_X, "group": "Batch"}
@@ -168,7 +172,19 @@ def test_new_process_in_estimator(client, admin, ref):
     assert len(client.post("/api/estimate/machines", json=job, headers=admin).json()) == len(same)
     assert client.post("/api/estimates", json={**job, "name": "slot test"}, headers=admin).status_code == 201
     assert client.post("/api/assistant", json={"question": "Explain the slotting model"}, headers=admin).status_code == 200
-    assert client.post("/api/optimize", json={"estimate": job}, headers=admin).status_code == 422
+    flutes = next(x for x in procs_now(client, admin)["slotting"]["fields"] if x["key"] == "flutes")
+    assert flutes["type"] == "integer" and flutes["optimizable"] and flutes["soft_range"] == [2, 4]
+    o = client.post("/api/optimize", json={"estimate": job, "objective": "time",
+                    "variables": {"cutting_speed_m_min": [1, 10000], "feed_per_tooth_mm": [.001, 5], "flutes": [2, 4]}}, headers=admin)
+    assert o.status_code == 200, o.text
+    o = o.json()
+    rng = {x["key"]: x["soft_range"] for x in procs_now(client, admin)["slotting"]["fields"] if x["soft_range"]}
+    for v in o["variables"]:                                    # bounds were cut back to the training data
+        assert rng[v["key"]][0] - 1e-9 <= v["low"] <= v["suggested"] <= v["high"] <= rng[v["key"]][1] + 1e-9
+    assert float(o["inputs"]["flutes"]).is_integer()
+    assert o["feasible"] and o["suggested"]["time"] <= o["current"]["time"] + 1e-9 and "uploaded data" in o["uncertainty"]
+    bad_range = client.post("/api/optimize", json={"estimate": job, "variables": {"cutting_speed_m_min": [5000, 9000]}}, headers=admin)
+    assert bad_range.status_code == 422 and "trained on" in bad_range.text
     assert client.post("/api/machines", json={**{k: v for k, v in mac.items() if k not in ("id", "is_template")}, "name": "Slotter 1", "process": "slotting"}, headers=admin).status_code == 201
     assert [m["machine"] for m in client.post("/api/estimate/machines", json=job, headers=admin).json()] == ["Slotter 1"]   # once it has its own machine
     bad = client.post("/api/estimate", json={**job, "inputs": {**inputs, "stock_mass_kg": inputs["part_mass_kg"] / 2}}, headers=admin).json()

@@ -34,10 +34,13 @@ def optimize(db, req: OptimizeIn) -> dict:
             errors[k] = "Give a starting value first."
             continue
         lo, hi = max(lo, f.min if f.min is not None else lo), min(hi, f.max if f.max is not None else hi)
+        if f.soft_range:                                   # a model input: never search outside the data it was trained on
+            lo, hi = max(lo, f.soft_range[0]), min(hi, f.soft_range[1])
         if f.exclusive_min:
             lo = max(lo, (f.min or 0) + 1e-6)
         if not lo < hi:
-            errors[k] = "Lower bound must be below upper bound."
+            errors[k] = (f"The range must overlap the data the model was trained on: {f.soft_range[0]:.4g} to {f.soft_range[1]:.4g}." if f.soft_range
+                         else "Lower bound must be below upper bound.")
         else:
             keys.append(k); bounds.append((lo, hi))
     if errors:
@@ -89,7 +92,14 @@ def optimize(db, req: OptimizeIn) -> dict:
             cloud.append((ev["time"]["per_component_s"], ev["cost"]["per_component"], ev["energy"]["per_component_kwh"]))
         return val(ev) / scale + 10 * viol + 10 * soft + (1 if viol or soft > 1e-9 else 0)
 
-    res = differential_evolution(f, bounds, seed=7, maxiter=60, popsize=14, tol=1e-6, polish=False, init="sobol")
+    if p.prefetch:          # model-based process: predict each generation in one batch, then evaluate the members
+        def fv(xs):
+            sets = [clean(x) for x in np.asarray(xs).T]
+            p.prefetch(sets)
+            return np.array([f(x) for x in np.asarray(xs).T])
+        res = differential_evolution(fv, bounds, seed=7, maxiter=60, popsize=14, tol=1e-6, polish=False, init="sobol", vectorized=True, updating="deferred")
+    else:
+        res = differential_evolution(f, bounds, seed=7, maxiter=60, popsize=14, tol=1e-6, polish=False, init="sobol")
     best_in = clean(res.x)
     best = evaluate(p, mat, mc, cfg, est, best_in)
     cons = extra(best, best_in)
@@ -116,5 +126,6 @@ def optimize(db, req: OptimizeIn) -> dict:
             "current": a, "suggested": b, "change_pct": {k: (b[k] / a[k] - 1) * 100 if a[k] else None for k in a},
             "constraints": [{"name": c[0], "limit": c[1], "value": c[3], "satisfied": c[2] <= 1e-6} for c in cons] + [{"name": "Machine and process limits", "limit": "no violations", "value": None, "satisfied": not any(c["level"] == "violation" for c in best["result"].checks)}],
             "checks": best["result"].checks, "cloud": [{"time": cloud[i][0], "cost": cloud[i][1], "energy": cloud[i][2]} for i in idx], "inputs": best_in, "ml": ml, "notes": notes,
-            "uncertainty": "Physics model without statistical error bars: force coefficients and tool-life constants are typical values, and real results can differ substantially. Where a trained model applies, its 90 % interval is listed.",
+            "uncertainty": ("Time and power come from models trained on uploaded data. The search was kept inside the range each model was trained on; within it, predictions carry the 90 % intervals listed below, and the models show association, not cause."
+                            if any(f.soft_range for f in p.fields) else None) or "Physics model without statistical error bars: force coefficients and tool-life constants are typical values, and real results can differ substantially. Where a trained model applies, its 90 % interval is listed.",
             "disclaimer": "Model-based recommendation, not a guaranteed result. Verify with a trial cut and the machine and tool supplier's limits."}

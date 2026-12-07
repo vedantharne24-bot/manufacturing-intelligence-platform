@@ -400,6 +400,7 @@ def train(df: pd.DataFrame, *, model_id: str, process: str, process_name: str, t
         "limitations": ["Trained only on the uploaded file; its quality, units and coverage were not independently checked.",
                         "For a new process, a processing-time model drives its time and cost estimates; for an existing process, the engineering equations stay in charge.", *notes],
         "features": {**num, **cat}, "numeric": list(num), "categorical": list(cat),
+        "integer_features": [c for c in num if np.allclose(X[c].values, np.round(X[c].values))],
         "ranges": {c: {"min": float(X[c].iloc[devi].min()), "max": float(X[c].iloc[devi].max()), "median": float(X[c].iloc[devi].median())} for c in num},
         "levels": {c: sorted(X[c].iloc[devi].astype(str).unique()) for c in cat},
         "planning": None, "materials": [], "material_scope": "",

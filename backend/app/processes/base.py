@@ -26,6 +26,7 @@ class Field:
     optional: bool = False
     optimizable: bool = False       # may be varied by the optimiser
     exclusive_min: bool = False     # value must be strictly greater than min
+    soft_range: tuple | None = None  # (low, high) a model was trained on: allowed when estimating, but the optimiser stays inside it
 
     def as_dict(self):
         d = dict(self.__dict__)
@@ -84,6 +85,7 @@ class ProcessDef:
     material_classes: tuple
     optimize_note: str = ""
     references: tuple = ()
+    prefetch: Callable[[list[dict]], None] | None = None     # optional: predicts many input sets at once before they are evaluated one by one
 
     def validate(self, raw: dict) -> dict:
         errors, out = {}, {}
